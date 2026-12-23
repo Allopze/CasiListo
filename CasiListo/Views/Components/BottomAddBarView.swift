@@ -12,15 +12,26 @@ struct BottomAddBarView: View {
 
     @ScaledMetric(relativeTo: .body) private var chipPaddingHorizontal: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var chipPaddingVertical: CGFloat = 6
-    @ScaledMetric(relativeTo: .body) private var cardPadding: CGFloat = Theme.cardPadding
+    private let cardPadding = Theme.cardPadding
     @ScaledMetric(relativeTo: .body) private var hStackSpacing: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var cartIconSize: CGFloat = 14
     @ScaledMetric(relativeTo: .body) private var cartIconLeadingPadding: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var textFieldHeight: CGFloat = 40
     @ScaledMetric(relativeTo: .body) private var controlCornerRadius: CGFloat = Theme.controlCornerRadius
     @ScaledMetric(relativeTo: .body) private var actionButtonSymbolSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .body) private var actionButtonSize: CGFloat = Theme.minimumTouchTarget
-    @ScaledMetric(relativeTo: .body) private var bottomPadding: CGFloat = 8
+    private let bottomPadding: CGFloat = 8
+    private let accessibilityFieldPadding: CGFloat = 16
+
+    /// El marco del botón ya no escala sobre 44 × la escala (en AX5 medía 124:
+    /// 44 × 2,82): sigue al glifo solo si este crece por encima del mínimo
+    /// táctil.
+    private var actionButtonSize: CGFloat {
+        max(Theme.minimumTouchTarget, actionButtonSymbolSize)
+    }
+
+    private var hasTypedText: Bool {
+        !text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
@@ -74,10 +85,14 @@ struct BottomAddBarView: View {
     /// del campo: al escribir la primera letra aparecía el segundo botón, el
     /// ancho *ideal* del campo (el de su placeholder) ya no cabía en la fila,
     /// `ViewThatFits` saltaba a la copia vertical y el campo nuevo nacía sin
-    /// foco: el teclado se cerraba tras cada primera letra. El eje lo decide
-    /// el tamaño de texto, que no cambia mientras se escribe.
+    /// foco: el teclado se cerraba tras cada primera letra.
+    ///
+    /// El eje se vuelve vertical solo con texto de accesibilidad y con algo
+    /// escrito: vacío, el «+» va al lado y la barra no se come un tercio de
+    /// la pantalla; con texto, los dos botones bajan como hoy.
     private var inputRow: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let stacksVertically = dynamicTypeSize.isAccessibilitySize && hasTypedText
+        let layout = stacksVertically
             ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
             : AnyLayout(HStackLayout(spacing: hStackSpacing))
         return layout {
@@ -90,16 +105,20 @@ struct BottomAddBarView: View {
 
     private var inputField: some View {
         HStack {
-            Image(systemName: "cart.badge.plus")
-                .font(.system(size: cartIconSize))
-                .foregroundStyle(Color.appTextSecondary)
-                .padding(.leading, cartIconLeadingPadding)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "cart.badge.plus")
+                    .font(.system(size: cartIconSize))
+                    .foregroundStyle(Color.appTextSecondary)
+                    .padding(.leading, cartIconLeadingPadding)
+            }
 
             // Prompt con la tinta tenue de la app: el placeholder del sistema
-            // medía ~2:1 sobre el vidrio, y este enseña la sintaxis.
+            // medía ~2:1 sobre el vidrio, y este enseña la sintaxis. Con texto
+            // de accesibilidad se acorta: el largo se encogía hasta ser
+            // ilegible y el ícono decorativo le robaba ancho al campo.
             TextField(
                 text: $text,
-                prompt: Text("Añade “2kg arroz” o “pan x3”…").foregroundStyle(Color.appTextSecondary)
+                prompt: Text(promptText).foregroundStyle(Color.appTextSecondary)
             ) {
                 Text("Añadir producto rápido")
             }
@@ -108,20 +127,28 @@ struct BottomAddBarView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .accessibilityIdentifier("quick-add-field")
+                .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? accessibilityFieldPadding : 0)
                 .onSubmit {
-                    if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if hasTypedText {
                         onAddQuick()
                     }
                 }
         }
-        .frame(maxWidth: .infinity, minHeight: textFieldHeight)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: dynamicTypeSize.isAccessibilitySize ? actionButtonSize : textFieldHeight
+        )
         .glassFilterSurface(cornerRadius: controlCornerRadius, interactive: true)
         .layoutPriority(1)
     }
 
+    private var promptText: String {
+        dynamicTypeSize.isAccessibilitySize ? "Añadir…" : "Añade “2kg arroz” o “pan x3”…"
+    }
+
     @ViewBuilder
     private var actionButtons: some View {
-        if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+        if hasTypedText {
             Button { onAddQuick() } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: actionButtonSymbolSize))

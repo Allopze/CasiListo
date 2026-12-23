@@ -12,7 +12,13 @@ struct ShoppingListView: View {
     var onArchivePurchased: (() -> Void)?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isSearching) private var isSearching
     @Query(sort: \ProductCatalogItem.name, order: .forward) private var catalogItems: [ProductCatalogItem]
+
+    /// Verdadero mientras el buscador está abierto, aunque aún no haya texto.
+    private var isSearchActive: Bool {
+        isSearching || !viewModel.searchText.isEmpty
+    }
 
     /// Coincidencias del catálogo para la búsqueda actual que aún no están en la lista.
     private var catalogSearchMatches: [ProductCatalogItem] {
@@ -36,11 +42,14 @@ struct ShoppingListView: View {
         Set(allItems.map(\.store)).count > 1
     }
 
-    @ScaledMetric(relativeTo: .body) private var cardPadding: CGFloat = Theme.cardPadding
-    @ScaledMetric(relativeTo: .body) private var filterSpacing: CGFloat = 12
-    @ScaledMetric(relativeTo: .body) private var listRowInsetTop: CGFloat = 10
-    @ScaledMetric(relativeTo: .body) private var listRowInsetBottom: CGFloat = 4
+    private let cardPadding = Theme.cardPadding
     @ScaledMetric(relativeTo: .body) private var noResultsVerticalPadding: CGFloat = 60
+    // Constantes a propósito: con texto de accesibilidad escalaban y se comían
+    // ~40 pt antes de la primera tarjeta. El filtro ya trae 11 pt de aire por
+    // su blanco táctil de 44.
+    private let filterSpacing: CGFloat = 4
+    private let listRowInsetTop: CGFloat = 10
+    private let listRowInsetBottom: CGFloat = 0
     @State private var scrollTask: Task<Void, Never>?
 
     var body: some View {
@@ -60,7 +69,8 @@ struct ShoppingListView: View {
                         pendingCount: viewModel.derivedSummary.pendingCount,
                         purchasedCount: viewModel.derivedSummary.purchasedCount,
                         showPurchased: $viewModel.showPurchased,
-                        onArchivePurchased: onArchivePurchased
+                        onArchivePurchased: onArchivePurchased,
+                        isSearching: isSearchActive
                     )
 
                     StoreFilterBar(selectedStore: $viewModel.selectedStore)
@@ -106,7 +116,7 @@ struct ShoppingListView: View {
                     }
                 )
                 .listRowInsets(.init(
-                    top: noResultsVerticalPadding,
+                    top: isSearchActive ? 0 : noResultsVerticalPadding,
                     leading: cardPadding,
                     bottom: noResultsVerticalPadding,
                     trailing: cardPadding
@@ -152,30 +162,7 @@ struct ShoppingListView: View {
         .environment(\.defaultMinListRowHeight, 1)
         .background(Color.appBackground)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if viewModel.showUndoToast, let buffer = viewModel.deletedItemUndoBuffer {
-                    UndoToastView(itemName: buffer.name) {
-                        viewModel.undoLastDelete(context: modelContext)
-                    }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                BottomAddBarView(
-                    text: $viewModel.quickAddText,
-                    onAddQuick: {
-                        viewModel.addQuickItem(
-                            to: activeList,
-                            from: allItems,
-                            categories: categories,
-                            context: modelContext
-                        )
-                    },
-                    onAddTapped: onAddTapped
-                )
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .background(Color.appBackground.ignoresSafeArea(edges: .bottom))
+            bottomInset
         }
         .animation(Theme.defaultAnimation(reduceMotion: reduceMotion), value: viewModel.showPurchased)
         .onAppear {
@@ -214,6 +201,49 @@ struct ShoppingListView: View {
         }
         .onChange(of: viewModel.searchText) { _, _ in
             viewModel.rederiveFilters()
+        }
+    }
+
+    private var showsUndoToast: Bool {
+        viewModel.showUndoToast && viewModel.deletedItemUndoBuffer != nil
+    }
+
+    /// Mientras se busca no se muestra la barra rápida: dos campos de texto a
+    /// la vez confunden y, si el producto no está, `NoResultsView` ya ofrece
+    /// «Añadir “…”». El aviso de deshacer sí sigue apareciendo.
+    private var showsBottomInset: Bool {
+        !isSearchActive || showsUndoToast
+    }
+
+    @ViewBuilder
+    private var bottomInset: some View {
+        if showsBottomInset {
+            VStack(spacing: 8) {
+                if showsUndoToast, let buffer = viewModel.deletedItemUndoBuffer {
+                    UndoToastView(itemName: buffer.name) {
+                        viewModel.undoLastDelete(context: modelContext)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                if !isSearchActive {
+                    BottomAddBarView(
+                        text: $viewModel.quickAddText,
+                        onAddQuick: {
+                            viewModel.addQuickItem(
+                                to: activeList,
+                                from: allItems,
+                                categories: categories,
+                                context: modelContext
+                            )
+                        },
+                        onAddTapped: onAddTapped
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .background(Color.appBackground.ignoresSafeArea(edges: .bottom))
         }
     }
 }
