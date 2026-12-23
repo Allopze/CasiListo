@@ -111,6 +111,11 @@ final class QuickAddParserTests: XCTestCase {
         }
     }
 
+    func testHugeNumberWithHalfDoesNotOverflow() {
+        let draft = QuickAddParser.parse("9000000000000000000 kilos y medio de papas")
+        XCTAssertEqual(draft, QuickAddParser.Draft(name: "papas", quantity: "9000000000000000000.5 kilos"))
+    }
+
     func testLooksLikeQuantityRecognizesQuantityExpressions() {
         let quantities = [
             "2", "2kg", "1,5kg", "1/2", "½", "1.5", "un poco",

@@ -379,9 +379,8 @@ nonisolated enum QuickAddParser {
         value.replacingOccurrences(of: ",", with: ".")
     }
 
-    /// «y medio», «y media», «y cuarto» → mitad o cuarto de entero. Devuelve
-    /// el índice donde está la «y» para no confundir «2 kilos y medio» con un
-    /// producto llamado «y medio».
+    /// «y medio», «y media», «y cuarto» → cuántos cuartos suman al entero
+    /// (2 o 1); `nil` si en `index` no empieza ninguno de los tres.
     private static func trailingModifier(in words: [String], at index: Int) -> Int? {
         guard index >= 0, index + 1 < words.count else { return nil }
         guard ProductNameNormalizer.normalize(words[index]) == "y" else { return nil }
@@ -395,15 +394,10 @@ nonisolated enum QuickAddParser {
         }
     }
 
+    /// `extraQuarters` vale 1 o 2 y nunca completa otro entero. Pasar todo a
+    /// cuartos desbordaba con un número de 19 cifras y cerraba la app.
     private static func formatWithQuarters(integer: Int, extraQuarters: Int) -> String {
-        let totalQuarters = integer * 4 + extraQuarters
-        let whole = totalQuarters / 4
-        switch totalQuarters % 4 {
-        case 1: return "\(whole).25"
-        case 2: return "\(whole).5"
-        case 3: return "\(whole).75"
-        default: return "\(whole)"
-        }
+        "\(integer)." + (extraQuarters == 1 ? "25" : "5")
     }
 
     // MARK: - Unidades y limpieza
