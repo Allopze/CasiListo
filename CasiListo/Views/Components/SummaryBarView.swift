@@ -23,6 +23,7 @@ struct SummaryBarView: View {
     var isSearching: Bool = false
 
     @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .largeTitle) private var threeDigitNumeralSize: CGFloat = 44
     @ScaledMetric(relativeTo: .largeTitle) private var doneTitleSize: CGFloat = 48
     @ScaledMetric(relativeTo: .largeTitle) private var stripNumeralSize: CGFloat = 28
     @ScaledMetric(relativeTo: .caption) private var progressHeight: CGFloat = 8
@@ -86,14 +87,17 @@ struct SummaryBarView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 Text("\(pendingCount)")
-                    .font(Theme.displayNumeral(size: numeralSize))
+                    .font(
+                        Theme.displayNumeral(
+                            size: pendingCount >= 100 ? threeDigitNumeralSize : numeralSize
+                        )
+                    )
                     .tracking(-2)
                     .foregroundStyle(Theme.accentYellow)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
-                    // Los dígitos no tienen descendentes: recortar el aire de
-                    // su caja deja el numeral en el alto de los botones.
-                    .padding(.vertical, -6)
+                    // Alto fijo: el panel mide lo mismo con una, dos o tres cifras.
+                    .frame(height: numeralSize)
                     .contentTransition(.numericText(value: Double(pendingCount)))
                     .animation(Theme.tickAnimation(reduceMotion: reduceMotion), value: pendingCount)
                     .accessibilityLabel(
@@ -105,14 +109,15 @@ struct SummaryBarView: View {
                     Text(pendingNoun)
                         .font(Theme.captionDynamic.weight(.semibold))
                         .foregroundStyle(Theme.onPanelSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .accessibilityHidden(true)
 
                     phraseText
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
-
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if purchasedCount > 0 {
                     HStack(spacing: 8) {
@@ -338,18 +343,24 @@ struct SummaryBarView: View {
                 archive()
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "archivebox.fill")
-                        .accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Image(systemName: "archivebox.fill")
+                            .accessibilityHidden(true)
+                    }
                     Text(title)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: "arrow.right")
-                        .accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Image(systemName: "arrow.right")
+                            .accessibilityHidden(true)
+                    }
                 }
                 .font(Theme.bodyBoldDynamic)
                 .foregroundStyle(Theme.accentYellow)
                 .padding(.horizontal, 18)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .background(Theme.panel, in: Capsule())
                 .contentShape(Capsule())
             }

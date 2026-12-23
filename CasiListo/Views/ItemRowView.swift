@@ -144,8 +144,15 @@ struct ItemRowView: View {
         Button {
             toggleItem()
         } label: {
+            // El anillo solo pinta su borde: sin contentShape, tocar el hueco
+            // central no marca. En AccessibilityXL mide 57 pt de diámetro y en
+            // AccessibilityXXXL 73; el marco crece con él (44 de mínimo).
             checkboxView
-                .frame(width: Theme.minimumTouchTarget, height: Theme.minimumTouchTarget)
+                .frame(
+                    width: max(Theme.minimumTouchTarget, checkboxSize),
+                    height: max(Theme.minimumTouchTarget, checkboxSize)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.isPurchased ? "Marcar \(item.name) como pendiente" : "Marcar \(item.name) como comprado")

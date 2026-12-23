@@ -17,11 +17,15 @@ struct CategorySectionView: View {
     /// Mueve el ítem dentro de la categoría (-1 sube, +1 baja); nil deshabilita.
     var onMove: ((ShoppingItem, Int) -> Void)?
 
-    @ScaledMetric(relativeTo: .body) private var cardPadding: CGFloat = Theme.cardPadding
-    @ScaledMetric(relativeTo: .body) private var headerPaddingVertical: CGFloat = 12
+    // Constantes a propósito: con texto de accesibilidad los márgenes
+    // escalados dejaban ~100 de 402 pt al nombre de la categoría; «Vinos» se
+    // partía en «Vi-nos» y «Lácteos y huevos» ocupaba cinco líneas, sin dejar
+    // ver ningún producto de esa categoría.
+    private let cardPadding = Theme.cardPadding
+    private let headerPaddingVertical: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var listRowInsetVertical: CGFloat = 2
     @ScaledMetric(relativeTo: .body) private var lastRowBottomInset: CGFloat = 8
-    @ScaledMetric(relativeTo: .body) private var hStackSpacing: CGFloat = 12
+    private let hStackSpacing: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var sfSymbolSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var imageWidth: CGFloat = 30
     @ScaledMetric(relativeTo: .caption) private var countPaddingHorizontal: CGFloat = 9

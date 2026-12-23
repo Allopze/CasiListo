@@ -42,7 +42,7 @@ struct ShoppingListView: View {
         Set(allItems.map(\.store)).count > 1
     }
 
-    @ScaledMetric(relativeTo: .body) private var cardPadding: CGFloat = Theme.cardPadding
+    private let cardPadding = Theme.cardPadding
     @ScaledMetric(relativeTo: .body) private var noResultsVerticalPadding: CGFloat = 60
     // Constantes a propósito: con texto de accesibilidad escalaban y se comían
     // ~40 pt antes de la primera tarjeta. El filtro ya trae 11 pt de aire por
@@ -116,7 +116,7 @@ struct ShoppingListView: View {
                     }
                 )
                 .listRowInsets(.init(
-                    top: noResultsVerticalPadding,
+                    top: isSearchActive ? 0 : noResultsVerticalPadding,
                     leading: cardPadding,
                     bottom: noResultsVerticalPadding,
                     trailing: cardPadding

@@ -12,7 +12,7 @@ struct BottomAddBarView: View {
 
     @ScaledMetric(relativeTo: .body) private var chipPaddingHorizontal: CGFloat = 12
     @ScaledMetric(relativeTo: .body) private var chipPaddingVertical: CGFloat = 6
-    @ScaledMetric(relativeTo: .body) private var cardPadding: CGFloat = Theme.cardPadding
+    private let cardPadding = Theme.cardPadding
     @ScaledMetric(relativeTo: .body) private var hStackSpacing: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var cartIconSize: CGFloat = 14
     @ScaledMetric(relativeTo: .body) private var cartIconLeadingPadding: CGFloat = 12
@@ -20,9 +20,11 @@ struct BottomAddBarView: View {
     @ScaledMetric(relativeTo: .body) private var controlCornerRadius: CGFloat = Theme.controlCornerRadius
     @ScaledMetric(relativeTo: .body) private var actionButtonSymbolSize: CGFloat = 28
     private let bottomPadding: CGFloat = 8
+    private let accessibilityFieldPadding: CGFloat = 16
 
-    /// El marco del botón ya no escala sobre 44 × la escala (en AX5 medía ~90):
-    /// sigue al glifo solo si este crece por encima del mínimo táctil.
+    /// El marco del botón ya no escala sobre 44 × la escala (en AX5 medía 124:
+    /// 44 × 2,82): sigue al glifo solo si este crece por encima del mínimo
+    /// táctil.
     private var actionButtonSize: CGFloat {
         max(Theme.minimumTouchTarget, actionButtonSymbolSize)
     }
@@ -125,13 +127,17 @@ struct BottomAddBarView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .accessibilityIdentifier("quick-add-field")
+                .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? accessibilityFieldPadding : 0)
                 .onSubmit {
                     if hasTypedText {
                         onAddQuick()
                     }
                 }
         }
-        .frame(maxWidth: .infinity, minHeight: textFieldHeight)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: dynamicTypeSize.isAccessibilitySize ? actionButtonSize : textFieldHeight
+        )
         .glassFilterSurface(cornerRadius: controlCornerRadius, interactive: true)
         .layoutPriority(1)
     }
