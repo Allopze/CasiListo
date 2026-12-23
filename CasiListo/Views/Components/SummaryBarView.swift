@@ -8,6 +8,11 @@ import SwiftUI
 /// número de pendientes es el protagonista, la frase sigue la escala de
 /// `ListProgress` y, con el último producto, el panel se inunda de amarillo y
 /// el CTA de archivar sube a primer plano (DESIGN.md §2).
+///
+/// Medía 197 pt con 4 productos y solo dejaba ver 2; por eso tiene tres formas:
+/// cuenta regresiva de hasta 120 pt, el momento «¡Listo!» como estaba y una
+/// franja de ~62 pt mientras se busca o con texto de accesibilidad, donde la
+/// lista importa más que el panel.
 struct SummaryBarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -15,16 +20,27 @@ struct SummaryBarView: View {
     let purchasedCount: Int
     @Binding var showPurchased: Bool
     var onArchivePurchased: (() -> Void)?
+    var isSearching: Bool = false
 
-    @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 56
+    @ScaledMetric(relativeTo: .largeTitle) private var doneTitleSize: CGFloat = 48
+    @ScaledMetric(relativeTo: .largeTitle) private var stripNumeralSize: CGFloat = 28
     @ScaledMetric(relativeTo: .caption) private var progressHeight: CGFloat = 8
     @ScaledMetric(relativeTo: .body) private var panelPadding: CGFloat = 20
+
+    /// Mientras se busca o con texto de accesibilidad manda la lista: el panel
+    /// se reduce a una franja.
+    private var isCompact: Bool { isSearching || dynamicTypeSize.isAccessibilitySize }
 
     private var progress: ListProgress {
         ListProgress(pending: pendingCount, purchased: purchasedCount)
     }
 
     private var isDone: Bool { progress.stage == .done }
+
+    private var pendingNoun: String {
+        pendingCount == 1 ? "pendiente" : "pendientes"
+    }
 
     // Con todo en el carro el panel se invierte: amarillo de relleno y tinta
     // oscura (10,7:1). Mientras tanto, carbón con tinta clara.
@@ -35,13 +51,104 @@ struct SummaryBarView: View {
     private var fill: Color { isDone ? Theme.onAccent : Theme.accentYellow }
 
     var body: some View {
-        // El numeral queda solo arriba: es la imagen del panel. Debajo, la
-        // barra; luego la voz (izquierda) y el dato (derecha); al final, las
-        // acciones sobre lo comprado.
-        VStack(alignment: .leading, spacing: 16) {
-            headline
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .strokeBorder(isDone ? Color.clear : Theme.panelEdge, lineWidth: 1)
+            }
+            .animation(Theme.panelAnimation(reduceMotion: reduceMotion), value: isDone)
+            .onChange(of: isDone) { _, done in
+                if done { HapticFeedback.success() }
+            }
+            .accessibilityElement(children: .contain)
+    }
 
-            progressBar
+    // MARK: - Formas
+
+    @ViewBuilder
+    private var content: some View {
+        // El cambio entre panel y franja no se anima: coincide con el teclado.
+        if isCompact {
+            stripContent
+        } else if isDone {
+            doneContent
+        } else {
+            countdownContent
+        }
+    }
+
+    /// Cuenta regresiva. Los botones redondos viven en la fila del numeral:
+    /// caben en su alto, así que marcar el primer producto no hace crecer el
+    /// panel ni salta la lista bajo el dedo.
+    private var countdownContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Text("\(pendingCount)")
+                    .font(Theme.displayNumeral(size: numeralSize))
+                    .tracking(-2)
+                    .foregroundStyle(Theme.accentYellow)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    // Los dígitos no tienen descendentes: recortar el aire de
+                    // su caja deja el numeral en el alto de los botones.
+                    .padding(.vertical, -6)
+                    .contentTransition(.numericText(value: Double(pendingCount)))
+                    .animation(Theme.tickAnimation(reduceMotion: reduceMotion), value: pendingCount)
+                    .accessibilityLabel(
+                        SpanishPluralization.count(pendingCount, singular: "pendiente", plural: "pendientes")
+                    )
+                    .accessibilityIdentifier("progress-panel-headline")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pendingNoun)
+                        .font(Theme.captionDynamic.weight(.semibold))
+                        .foregroundStyle(Theme.onPanelSecondary)
+                        .accessibilityHidden(true)
+
+                    phraseText
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                }
+
+                Spacer(minLength: 8)
+
+                if purchasedCount > 0 {
+                    HStack(spacing: 8) {
+                        archiveIconButton
+                        visibilityButton
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                progressBar(height: progressHeight)
+                countText
+                    .fixedSize()
+            }
+        }
+        .padding(16)
+    }
+
+    /// El momento que da nombre a la app: se queda como estaba, con su visto
+    /// dibujado y el CTA ancho de archivar.
+    private var doneContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                DrawnCheckBadge()
+                Text("¡Listo!")
+                    .font(Theme.displayNumeral(size: doneTitleSize))
+                    .tracking(-1.5)
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("¡Listo! No quedan productos pendientes")
+            .accessibilityIdentifier("progress-panel-headline")
+
+            progressBar(height: progressHeight)
 
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
@@ -55,49 +162,51 @@ struct SummaryBarView: View {
                 }
             }
 
-            actionsRow
+            if purchasedCount > 0, onArchivePurchased != nil {
+                archiveCTA
+            }
         }
         .padding(panelPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ground, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                .strokeBorder(isDone ? Color.clear : Theme.panelEdge, lineWidth: 1)
-        }
-        .animation(Theme.panelAnimation(reduceMotion: reduceMotion), value: isDone)
-        .onChange(of: isDone) { _, done in
-            if done { HapticFeedback.success() }
-        }
-        .accessibilityElement(children: .contain)
     }
 
-    // MARK: - Numeral
+    /// Franja compacta: buscando con el teclado abierto el panel completo no
+    /// dejaba ver ningún resultado, y a tamaños de accesibilidad no cabía ni
+    /// el primer producto. Sin botones: ya están en el menú «…» de la barra.
+    private var stripContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            stripHeadline
+            progressBar(height: 6)
 
-    @ViewBuilder
-    private var headline: some View {
-        if isDone {
-            HStack(alignment: .center, spacing: 12) {
-                DrawnCheckBadge()
+            if isDone && dynamicTypeSize.isAccessibilitySize && !isSearching {
+                archiveCTA
+                    .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Titulares
+
+    private var stripHeadline: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if isDone {
                 Text("¡Listo!")
-                    .font(Theme.displayNumeral(size: numeralSize * 0.75))
-                    .tracking(-1.5)
+                    .font(Theme.displayNumeral(size: stripNumeralSize))
+                    .tracking(-1)
                     .foregroundStyle(ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("¡Listo! No quedan productos pendientes")
-            .accessibilityIdentifier("progress-panel-headline")
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
+                    .accessibilityLabel("¡Listo! No quedan productos pendientes")
+                    .accessibilityIdentifier("progress-panel-headline")
+            } else {
                 // El numeral lleva el label completo: VoiceOver y los UI tests
                 // leen «355 pendientes» en un solo elemento.
                 Text("\(pendingCount)")
-                    .font(Theme.displayNumeral(size: numeralSize))
-                    .tracking(-2)
+                    .font(Theme.displayNumeral(size: stripNumeralSize))
+                    .tracking(-1)
                     .foregroundStyle(Theme.accentYellow)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5)
                     .contentTransition(.numericText(value: Double(pendingCount)))
                     .animation(Theme.tickAnimation(reduceMotion: reduceMotion), value: pendingCount)
                     .accessibilityLabel(
@@ -105,26 +214,35 @@ struct SummaryBarView: View {
                     )
                     .accessibilityIdentifier("progress-panel-headline")
 
-                Text(pendingCount == 1 ? "pendiente" : "pendientes")
-                    .font(Theme.bodyBoldDynamic)
+                Text(pendingNoun)
+                    .font(Theme.captionDynamic.weight(.semibold))
                     .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .accessibilityHidden(true)
+            }
+
+            Spacer(minLength: 8)
+
+            if !dynamicTypeSize.isAccessibilitySize {
+                countText
+                    .fixedSize()
             }
         }
     }
 
     // MARK: - Progreso
 
-    private var progressBar: some View {
+    private func progressBar(height: CGFloat) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(track)
                 Capsule()
                     .fill(fill)
-                    .frame(width: progress.fraction > 0 ? max(progressHeight, proxy.size.width * progress.fraction) : 0)
+                    .frame(width: progress.fraction > 0 ? max(height, proxy.size.width * progress.fraction) : 0)
             }
         }
-        .frame(height: progressHeight)
+        .frame(height: height)
         .animation(Theme.panelAnimation(reduceMotion: reduceMotion), value: progress.fraction)
         .accessibilityElement()
         .accessibilityLabel("Progreso de la compra")
@@ -153,52 +271,66 @@ struct SummaryBarView: View {
             .accessibilityLabel("\(purchasedCount) de \(progress.total) en el carro")
     }
 
-    /// A medio camino: archivar y ocultar, dos enlaces discretos en una fila.
-    /// Completa: archivar sube a CTA de relleno y ocultar desaparece (ocultar
-    /// todo dejaría la lista vacía bajo un panel que dice «¡Listo!»).
+    // MARK: - Controles
+
+    private var archiveAccessibilityLabel: String {
+        "Archivar "
+            + SpanishPluralization.count(
+                purchasedCount,
+                singular: "producto comprado",
+                plural: "productos comprados"
+            )
+    }
+
+    /// Solo ícono: junto al numeral la etiqueta completa no cabía. VoiceOver
+    /// conserva el label que ya tenían las pruebas.
     @ViewBuilder
-    private var actionsRow: some View {
-        if isDone {
-            archiveButton
-        } else if purchasedCount > 0 {
-            HStack(spacing: 10) {
-                archiveButton
-                Spacer(minLength: 0)
-                visibilityButton
+    private var archiveIconButton: some View {
+        if purchasedCount > 0, let archive = onArchivePurchased {
+            roundButton(systemName: "archivebox", label: archiveAccessibilityLabel) {
+                HapticFeedback.selection()
+                archive()
             }
         }
     }
 
-    // MARK: - Controles
-
+    /// Sin comprados no hay nada que mostrar u ocultar.
     @ViewBuilder
     private var visibilityButton: some View {
-        // Sin comprados no hay nada que mostrar u ocultar.
         if purchasedCount > 0 {
-            Button {
+            roundButton(
+                systemName: showPurchased ? "eye.slash" : "eye",
+                label: showPurchased ? "Ocultar comprados" : "Mostrar comprados"
+            ) {
                 HapticFeedback.selection()
                 withAnimation(Theme.defaultAnimation(reduceMotion: reduceMotion)) {
                     showPurchased.toggle()
                 }
-            } label: {
-                // Solo ícono: junto a «Archivar» la etiqueta completa no cabía
-                // y se leía como pie de foto. VoiceOver lleva el texto entero.
-                Image(systemName: showPurchased ? "eye.slash" : "eye")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .frame(width: Theme.minimumTouchTarget, height: Theme.minimumTouchTarget)
-                    .background(track, in: Circle())
-                    .contentShape(Circle())
             }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel(showPurchased ? "Ocultar comprados" : "Mostrar comprados")
         }
     }
 
-    /// A medio camino archivar es una opción discreta; con todo en el carro
-    /// es el siguiente paso natural y sube a CTA de relleno.
+    private func roundButton(
+        systemName: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(width: Theme.minimumTouchTarget, height: Theme.minimumTouchTarget)
+                .background(track, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(label)
+    }
+
+    /// Con todo en el carro archivar es el siguiente paso natural y sube a CTA
+    /// de relleno. A medio camino vive como botón redondo junto al numeral.
     @ViewBuilder
-    private var archiveButton: some View {
+    private var archiveCTA: some View {
         if purchasedCount > 0, let archive = onArchivePurchased {
             let title = "Archivar " + SpanishPluralization.count(purchasedCount, singular: "comprado", plural: "comprados")
             Button {
@@ -206,28 +338,23 @@ struct SummaryBarView: View {
                 archive()
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: isDone ? "archivebox.fill" : "archivebox")
+                    Image(systemName: "archivebox.fill")
                         .accessibilityHidden(true)
                     Text(title)
                         .fixedSize(horizontal: false, vertical: true)
-                    if isDone {
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.right")
-                            .accessibilityHidden(true)
-                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right")
+                        .accessibilityHidden(true)
                 }
-                .font(isDone ? Theme.bodyBoldDynamic : Theme.captionDynamic.weight(.semibold))
-                .foregroundStyle(isDone ? Theme.accentYellow : ink)
-                .padding(.horizontal, isDone ? 18 : 14)
-                .frame(maxWidth: isDone ? .infinity : nil, minHeight: isDone ? 52 : Theme.minimumTouchTarget, alignment: .leading)
-                .background(isDone ? Theme.panel : track, in: Capsule())
+                .font(Theme.bodyBoldDynamic)
+                .foregroundStyle(Theme.accentYellow)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .background(Theme.panel, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel(
-                "Archivar "
-                    + SpanishPluralization.count(purchasedCount, singular: "producto comprado", plural: "productos comprados")
-            )
+            .accessibilityLabel(archiveAccessibilityLabel)
         }
     }
 }

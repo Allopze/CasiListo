@@ -88,9 +88,10 @@ Reglas: `accentYellow` rellena, `accentInteractive` escribe. Ningún literal
 
 ### Tipografía
 
-- **Display numérico:** SF Pro Rounded Heavy, 64 pt escalado con Dynamic Type,
-  tracking −2, dígitos monoespaciados, `contentTransition(.numericText())`. Solo
-  cuenta cosas: pendientes de la lista, total de la compra.
+- **Display numérico:** SF Pro Rounded Heavy, 56 pt escalado con Dynamic Type
+  (28 pt en la franja compacta; 48 en «¡Listo!»), tracking −2, dígitos
+  monoespaciados, `contentTransition(.numericText())`. Solo cuenta cosas:
+  pendientes de la lista, total de la compra.
 - **Texto:** SF Pro Rounded (la familia actual), de `caption` a `largeTitle`.
 - **Datos de boleta:** SF Mono para precios y totales del historial: es la voz
   de la impresora térmica.
@@ -120,13 +121,13 @@ hojas modales y para contenido anidado (foto de boleta, campos), 16 pt
 Mis Listas                         Detalle de lista
 ┌───────────────────────────┐      ┌───────────────────────────┐
 │ Mis Listas          (+)   │      │ ‹  🛒 Compra actual   (…) │
-│┌─────────────────────────┐│      │ [Todos][Jumbo][Líder]     │
-││ 355        en 2 listas  ││      │┌─────────────────────────┐│
-││ por comprar             ││      ││ 355            (👁 ver)  ││
-│└─────────────────────────┘│      ││ pendientes              ││
-│ ┌───────────────────────┐ │      ││ ▓▓▓░░░░░░░░░░░░░░░░░░░  ││
-│ │◉ Compra actual    …   │ │      ││ Todo por comprar        ││
-│ │ 355 pendientes ▓░░░░  │ │      │└─────────────────────────┘│
+│┌─────────────────────────┐│      │┌─────────────────────────┐│
+││ 355        en 2 listas  ││      ││ 355             (🗄) (👁)││
+││ por comprar             ││      ││ pendientes              ││
+│└─────────────────────────┘│      ││ Vas avanzando           ││
+│ ┌───────────────────────┐ │      ││ ▓▓▓▓░░░░░░░░░  12 de 375 ││
+│ │◉ Compra actual    …   │ │      │└─────────────────────────┘│
+│ │ 355 pendientes ▓░░░░  │ │      │ [Todos][Jumbo][Líder]     │
 │ │ (Leche)(Pan)(+353)    │ │      │ ┌ Aseo personal   12  ⌄ ┐ │
 │ └───────────────────────┘ │      │ └───────────────────────┘ │
 └───────────────────────────┘      └───────────────────────────┘
@@ -220,9 +221,9 @@ archivar a 1,2:1, su hallazgo principal), que ya está corregido.
 
 Lo que más subiría la nota, según los críticos:
 
-1. **El panel ocupa ~46 % de la pantalla** en listas largas: encogerlo a una franja
-   fija de ~60 pt (numeral de 28 pt + barra) al hacer scroll. Es el siguiente
-   paso natural del concepto; hoy lo cubre a medias el anillo del título.
+1. **La franja compacta** ya existe mientras se busca y con texto de accesibilidad:
+   el panel medía 197 pt con 4 productos y dejaba ver 2; ahora mide hasta 120 pt
+   y deja ver el tercero. Al hacer scroll sigue pendiente.
 2. **Barra rápida como `tabViewBottomAccessory`** de iOS 26: compartiría el vidrio
    de la barra de pestañas en vez de ser una franja opaca apilada encima.
 3. **La idea vive en tres pantallas** (panel, ¡Listo!, boleta). Catálogo, Ajustes y
