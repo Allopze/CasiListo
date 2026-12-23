@@ -59,6 +59,27 @@ final class QuantitySemanticsTests: XCTestCase {
         XCTAssertFalse(QuantitySemantics.isNumberWithUnit("arroz"))
     }
 
+    func testMagnitudeWordsIncludeKiloLitroAndDocena() {
+        let cases: [(String, QuantitySemantics.Meaning)] = [
+            ("2 kilos", .magnitude),
+            ("1/2 kilo", .magnitude),
+            ("1 litro", .magnitude),
+            ("2 docenas", .magnitude),
+            ("1.5 kg", .magnitude)
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(QuantitySemantics.meaning(of: input), expected, "cantidad «\(input)»")
+        }
+    }
+
+    func testIsNumberWithUnitAcceptsDecimalsAndFractions() {
+        XCTAssertTrue(QuantitySemantics.isNumberWithUnit("1,5kg"))
+        XCTAssertTrue(QuantitySemantics.isNumberWithUnit("1.5kg"))
+        XCTAssertTrue(QuantitySemantics.isNumberWithUnit("1/2kg"))
+        XCTAssertTrue(QuantitySemantics.isNumberWithUnit("½kg"))
+        XCTAssertFalse(QuantitySemantics.isNumberWithUnit("7up"))
+    }
+
     // MARK: - breakdown (CASI-007)
 
     func testBreakdownReportsExactMultipleWhenUnitPriceDividesEvenly() {
