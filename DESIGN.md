@@ -131,6 +131,7 @@ Mis Listas                         Detalle de lista
 │ │ (Leche)(Pan)(+353)    │ │      │ └───────────────────────┘ │
 │ └───────────────────────┘ │      │ ┌ Bebidas         18  ⌄ ┐ │
 └───────────────────────────┘      └───────────────────────────┘
+ panel resumen + tarjetas           panel firma + tarjetas de categoría
 
 Historial (detalle)
 ┌───────────────────────────┐

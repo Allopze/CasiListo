@@ -359,6 +359,8 @@ struct SummaryBarView: View {
                 .foregroundStyle(Theme.accentYellow)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
+                // Con dos líneas la cápsula se quedaba en 52 pt y el texto
+                // amarillo se perdía sobre el fondo del mismo color.
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(Theme.panel, in: Capsule())
