@@ -195,21 +195,25 @@ struct ShoppingListDetailView: View {
 
     private var formattedShareText: String {
         let groups = viewModel.groupedItems(from: activeItems, categories: categories)
-        let storeTitle = viewModel.selectedStore?.displayName ?? "Todos"
-        guard !groups.isEmpty else { return "Mi lista \"\(list.title)\" en CasiListo (\(storeTitle)) está vacía." }
-
-        var text = "📝 *Lista: \(list.title) (\(storeTitle))*\n\n"
-        for group in groups {
-            text += "*\(group.category.displayName.uppercased())*\n"
-            for item in group.items {
-                let check = item.isPurchased ? "✅" : "⬜"
-                let qty = item.quantity.isEmpty ? "" : " (\(item.quantity))"
-                let note = item.note.isEmpty ? "" : " [Nota: \(item.note)]"
-                text += "\(check) \(item.name)\(qty)\(note)\n"
-            }
-            text += "\n"
+        let sections = groups.map { group in
+            ListShareText.Section(
+                title: group.category.displayName,
+                lines: group.items.map { item in
+                    ListShareText.Line(
+                        name: item.name,
+                        quantity: item.quantity,
+                        note: item.note,
+                        isPurchased: item.isPurchased,
+                        storeRawValue: item.store.rawValue
+                    )
+                }
+            )
         }
-        return text
+        return ListShareText.make(
+            listTitle: list.title,
+            storeFilter: viewModel.selectedStore?.displayName,
+            sections: sections
+        )
     }
 
     private var menuButton: some View {

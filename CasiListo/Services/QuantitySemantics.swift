@@ -25,8 +25,15 @@ nonisolated enum QuantitySemantics {
     /// medio kilo de queso, no quinientos quesos. Tomar el número inicial de una
     /// magnitud dejaba el gasto de la compra multiplicado por 500.
     static let magnitudeWords: Set<String> = [
-        "kg", "kgs", "g", "gr", "grs", "l", "lt", "lts", "ml", "cc", "mg"
+        "kg", "kgs", "g", "gr", "grs", "l", "lt", "lts", "ml", "cc", "mg",
+        "kilo", "kilos", "gramo", "gramos", "litro", "litros"
     ]
+
+    /// «2 docenas» lleva el precio de esas dos docenas, igual que «2 kg», y no
+    /// multiplica: la docena es una medida, no un recuento de piezas. Queda
+    /// fuera de `magnitudeWords` para que `isUnitWord("docena")` siga siendo
+    /// `false`; el parseo de la barra rápida consulta este conjunto aparte.
+    static let dozenWords: Set<String> = ["docena", "docenas"]
 
     /// Tope de piezas, el mismo que ya aplica `ReceiptPurchaseEntry.quantity`
     /// (1...99). Un «2024» tecleado por error en Cantidad multiplicaría una
@@ -91,12 +98,41 @@ nonisolated enum QuantitySemantics {
         return countWords.contains(word) || magnitudeWords.contains(word)
     }
 
-    /// ¿«500g», «2u»? Número pegado a la unidad, sin espacio.
+    /// ¿«500g», «2u», «1,5kg», «½kg»? Número pegado a la unidad, sin espacio.
     static func isNumberWithUnit(_ value: String) -> Bool {
-        let normalized = ProductNameNormalizer.normalize(value)
-        let digits = normalized.prefix { $0.isNumber }
-        guard !digits.isEmpty, Int(digits) != nil else { return false }
-        return isUnitWord(String(normalized.dropFirst(digits.count)))
+        guard let parts = numberAndUnitParts(of: value) else { return false }
+        return isUnitWord(parts.unit)
+    }
+
+    /// Separa la parte numérica de la unidad en un token pegado («1,5kg» →
+    /// («1,5», «kg»)). Los decimales y las fracciones llevan coma, punto, barra
+    /// o una fracción Unicode: normalizar el texto antes las partía en trozos.
+    static func numberAndUnitParts(of value: String) -> (number: String, unit: String)? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let pattern = "^(\\d+[½¼¾⅓⅔]|\\d+[.,]\\d+|\\d/\\d|\\d+|[½¼¾⅓⅔])"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = trimmed as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        guard let match = regex.firstMatch(in: trimmed, range: fullRange),
+              match.range.length > 0,
+              match.range.length < ns.length
+        else { return nil }
+
+        let number = ns.substring(with: match.range)
+        let unit = ns.substring(from: match.range.length)
+        guard !unit.isEmpty, !unit.contains(where: { $0.isWhitespace }) else { return nil }
+        // «24/12kg» no es una fracción válida: el numerador no puede ser mayor.
+        if number.contains("/") {
+            let pieces = number.split(separator: "/")
+            guard pieces.count == 2,
+                  let numerator = Int(pieces[0]),
+                  let denominator = Int(pieces[1]),
+                  denominator > 0,
+                  numerator < denominator
+            else { return nil }
+        }
+        return (number, unit)
     }
 
     private static func clamped(_ value: Int) -> Int {

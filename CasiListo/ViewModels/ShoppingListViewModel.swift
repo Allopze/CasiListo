@@ -311,25 +311,8 @@ final class ShoppingListViewModel {
 
     /// Interpreta entradas rapidas como "2 leche", "pan x3" o "tomates 1 kg".
     func quickAddDraft(from text: String) -> QuickAddDraft {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(separator: " ").map(String.init)
-        guard parts.count > 1 else {
-            return QuickAddDraft(name: trimmed, quantity: "")
-        }
-
-        if let draft = parseTrailingMultiplier(parts) {
-            return draft
-        }
-
-        if let draft = parseLeadingQuantity(parts) {
-            return draft
-        }
-
-        if let draft = parseTrailingQuantity(parts) {
-            return draft
-        }
-
-        return QuickAddDraft(name: trimmed, quantity: "")
+        let draft = QuickAddParser.parse(text)
+        return QuickAddDraft(name: draft.name, quantity: draft.quantity)
     }
 
     // MARK: - Acciones
@@ -661,76 +644,4 @@ final class ShoppingListViewModel {
         return Category.resolvedFallback(in: context)
     }
 
-    private func parseTrailingMultiplier(_ parts: [String]) -> QuickAddDraft? {
-        guard let last = parts.last else { return nil }
-
-        if last.lowercased().hasPrefix("x") {
-            let amount = String(last.dropFirst())
-            guard isNumberLike(amount), parts.count > 1 else { return nil }
-            let name = parts.dropLast().joined(separator: " ")
-            return QuickAddDraft(name: name, quantity: amount.normalizedDecimalSeparator)
-        }
-
-        if parts.count > 2, parts[parts.count - 2].lowercased() == "x", isNumberLike(last) {
-            let name = parts.dropLast(2).joined(separator: " ")
-            guard !name.isEmpty else { return nil }
-            return QuickAddDraft(name: name, quantity: last.normalizedDecimalSeparator)
-        }
-
-        return nil
-    }
-
-    private func parseLeadingQuantity(_ parts: [String]) -> QuickAddDraft? {
-        guard let first = parts.first, isNumberLike(first) else { return nil }
-
-        var quantity = first.normalizedDecimalSeparator
-        var nameStartIndex = 1
-
-        if parts.count > 2, isUnit(parts[1]) {
-            quantity += " \(parts[1])"
-            nameStartIndex = 2
-        }
-
-        let name = parts.dropFirst(nameStartIndex).joined(separator: " ")
-        guard !name.isEmpty else { return nil }
-        return QuickAddDraft(name: name, quantity: quantity)
-    }
-
-    private func parseTrailingQuantity(_ parts: [String]) -> QuickAddDraft? {
-        guard let last = parts.last else { return nil }
-
-        if isUnit(last), parts.count > 2 {
-            let previous = parts[parts.count - 2]
-            guard isNumberLike(previous) else { return nil }
-            let name = parts.dropLast(2).joined(separator: " ")
-            guard !name.isEmpty else { return nil }
-            return QuickAddDraft(name: name, quantity: "\(previous.normalizedDecimalSeparator) \(last)")
-        }
-
-        guard isNumberWithUnit(last), parts.count > 1 else { return nil }
-        let name = parts.dropLast().joined(separator: " ")
-        return QuickAddDraft(name: name, quantity: last.normalizedDecimalSeparator)
-    }
-
-    private func isNumberLike(_ value: String) -> Bool {
-        Double(value.normalizedDecimalSeparator) != nil
-    }
-
-    // El vocabulario de unidades vive en `QuantitySemantics`, no aquí: antes
-    // esta lista decidía qué texto se guardaba en `quantity` y otra lista
-    // distinta, en `ReceiptServices`, decidía qué significaba ese texto al
-    // archivar. Por eso «3 unidades» se escribía bien y se cobraba mal.
-    private func isNumberWithUnit(_ value: String) -> Bool {
-        QuantitySemantics.isNumberWithUnit(value)
-    }
-
-    private func isUnit(_ value: String) -> Bool {
-        QuantitySemantics.isUnitWord(value)
-    }
-}
-
-private extension String {
-    var normalizedDecimalSeparator: String {
-        replacingOccurrences(of: ",", with: ".")
-    }
 }

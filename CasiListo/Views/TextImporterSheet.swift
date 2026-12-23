@@ -21,10 +21,12 @@ struct TextImporterSheet: View {
         let id = UUID()
         var name: String
         var quantity: String
+        var note: String
         var category: Category
         var store: Store
         var isSelected: Bool = true
         var isDuplicate: Bool = false
+        var isAlreadyPurchased: Bool = false
     }
 
     var body: some View {
@@ -142,7 +144,7 @@ struct TextImporterSheet: View {
             List {
                 ForEach($parsedItems) { $item in
                     HStack(spacing: 12) {
-                        Toggle("", isOn: $item.isSelected)
+                        Toggle(item.name, isOn: $item.isSelected)
                             .labelsHidden()
                             .tint(Theme.accentInteractive)
                             .disabled(item.isDuplicate)
@@ -151,6 +153,13 @@ struct TextImporterSheet: View {
                             Text(item.name)
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(Color.appTextPrimary)
+
+                            if !item.note.isEmpty {
+                                Text(item.note)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.appTextSecondary)
+                                    .lineLimit(2)
+                            }
 
                             HStack(spacing: 6) {
                                 if !item.quantity.isEmpty {
@@ -170,6 +179,10 @@ struct TextImporterSheet: View {
                                     Text("Ya existe en esta tienda")
                                         .font(.caption)
                                         .foregroundStyle(Theme.statusSkipped)
+                                } else if item.isAlreadyPurchased {
+                                    Text("Ya comprado")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.appTextSecondary)
                                 }
                             }
                         }
@@ -190,33 +203,39 @@ struct TextImporterSheet: View {
     }
 
     private func parseText() {
-        let lines = rawText.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let rows = PastedListParser.rows(
+            from: rawText,
+            categoryNames: categories.map(\.name),
+            storeNames: Store.allCases.map(\.rawValue)
+        )
 
         var result: [ParsedRow] = []
         var knownKeys = Set(allItems.map { DuplicatePolicy.key(named: $0.name, store: $0.store) })
 
-        for line in lines {
-            // Eliminar viñetas comunes ("- ", "* ", "1. ", "• ")
-            let cleanedLine = PastedListParser.stripBullet(line)
-            let draft = viewModel.quickAddDraft(from: cleanedLine)
-            guard !draft.name.isEmpty else { continue }
+        for row in rows {
+            guard !row.name.isEmpty else { continue }
 
-            let category = SuggestedProducts.suggestedCategory(for: draft.name, in: categories)
+            let textCategory = row.categoryName.flatMap { name in
+                categories.first { $0.name == name }
+            }
+            let category = textCategory
+                ?? SuggestedProducts.suggestedCategory(for: row.name, in: categories)
                 ?? categories.first { $0.name == "Varios" }
                 ?? Category.fallback
-            let store = viewModel.selectedStore ?? SuggestedProducts.suggestedStore(for: draft.name)
+            let parsedStore = row.storeRawValue.flatMap(Store.init(rawValue:))
+            let store = parsedStore ?? viewModel.selectedStore ?? SuggestedProducts.suggestedStore(for: row.name)
 
-            let key = DuplicatePolicy.key(named: draft.name, store: store)
+            let key = DuplicatePolicy.key(named: row.name, store: store)
             let isDuplicate = knownKeys.contains(key)
             result.append(ParsedRow(
-                name: draft.name,
-                quantity: draft.quantity,
+                name: row.name,
+                quantity: row.quantity,
+                note: row.note,
                 category: category,
                 store: store,
-                isSelected: !isDuplicate,
-                isDuplicate: isDuplicate
+                isSelected: !isDuplicate && !row.isPurchased,
+                isDuplicate: isDuplicate,
+                isAlreadyPurchased: row.isPurchased
             ))
             knownKeys.insert(key)
         }
@@ -238,6 +257,7 @@ struct TextImporterSheet: View {
                 listID: activeList?.id,
                 quantity: item.quantity,
                 category: item.category,
+                note: item.note,
                 sortOrder: viewModel.nextSortOrder(for: item.category, in: itemsWithNewEntries),
                 store: item.store
             )
