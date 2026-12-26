@@ -447,6 +447,16 @@ final class ShoppingListViewModel {
         scrollTargetItemID = itemID
     }
 
+    /// Deja visible un producto que ya existía y se volvió a anotar: mutar una
+    /// propiedad no cambia la identidad del array de `@Query`, así que
+    /// `onChange(of: allItems)` no dispara y con «ocultar comprados» activo el
+    /// producto seguiría invisible.
+    func revealReadded(_ item: ShoppingItem) {
+        cancelGracePeriod(for: item.id)
+        rederiveFilters()
+        revealCategory(item.category, itemID: item.id)
+    }
+
     func clearScrollTarget() {
         scrollTargetItemID = nil
     }
@@ -554,16 +564,35 @@ final class ShoppingListViewModel {
             ?? Category.fallback
         let store = selectedStore ?? catalogMatch?.store ?? SuggestedProducts.suggestedStore(for: draft.name)
 
-        if let duplicate = duplicateItem(named: draft.name, store: store, in: allItems) {
-            if duplicate.quantity.isEmpty && !draft.quantity.isEmpty {
-                duplicate.quantity = draft.quantity
+        if let existing = ReAddPolicy.existing(
+            named: draft.name,
+            store: store,
+            isStoreExplicit: selectedStore != nil,
+            in: allItems
+        ) {
+            let change = ReAddPolicy.apply(to: existing, typedQuantity: draft.quantity)
+            if change.outcome == .reactivated {
+                cancelGracePeriod(for: existing.id)
+                if let activeList {
+                    ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+                }
+                CatalogService.recordAddition(
+                    name: existing.name,
+                    category: existing.category,
+                    store: existing.store,
+                    context: context
+                )
             }
             do {
                 try ShoppingPersistenceCoordinator(context: context).commit()
                 quickAddText = ""
-                revealCategory(duplicate.category, itemID: duplicate.id)
+                revealReadded(existing)
                 HapticFeedback.success()
             } catch {
+                change.revert()
+                if let activeList {
+                    ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+                }
                 presentPersistenceError(error)
             }
             return

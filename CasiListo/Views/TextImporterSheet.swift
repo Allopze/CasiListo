@@ -18,6 +18,23 @@ struct TextImporterSheet: View {
     @State private var errorMessage: String?
 
     struct ParsedRow: Identifiable {
+        enum ExistingMatch {
+            case new
+            case reactivates(ShoppingItem)
+            case quantityChanged(ShoppingItem, previousQuantity: String)
+            case alreadyPending
+            case repeatedInText
+
+            var isEnabled: Bool {
+                switch self {
+                case .new, .reactivates, .quantityChanged:
+                    return true
+                case .alreadyPending, .repeatedInText:
+                    return false
+                }
+            }
+        }
+
         let id = UUID()
         var name: String
         var quantity: String
@@ -25,8 +42,28 @@ struct TextImporterSheet: View {
         var category: Category
         var store: Store
         var isSelected: Bool = true
-        var isDuplicate: Bool = false
-        var isAlreadyPurchased: Bool = false
+        var isPurchasedInText: Bool = false
+        var match: ExistingMatch = .new
+
+        var isEnabled: Bool { match.isEnabled }
+
+        var statusText: String? {
+            switch match {
+            case .new:
+                return nil
+            case .reactivates:
+                return "Vuelve a pendiente"
+            case .quantityChanged(_, let previousQuantity):
+                if previousQuantity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return "Añade la cantidad: \(quantity)"
+                }
+                return "Cambia la cantidad de \(previousQuantity) a \(quantity)"
+            case .alreadyPending:
+                return "Ya está en tu lista"
+            case .repeatedInText:
+                return "Repetido en el texto"
+            }
+        }
     }
 
     var body: some View {
@@ -147,7 +184,7 @@ struct TextImporterSheet: View {
                         Toggle(item.name, isOn: $item.isSelected)
                             .labelsHidden()
                             .tint(Theme.accentInteractive)
-                            .disabled(item.isDuplicate)
+                            .disabled(!item.isEnabled)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
@@ -175,11 +212,13 @@ struct TextImporterSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(Color.appTextSecondary)
 
-                                if item.isDuplicate {
-                                    Text("Ya existe en esta tienda")
+                                if let statusText = item.statusText {
+                                    Text(statusText)
                                         .font(.caption)
-                                        .foregroundStyle(Theme.statusSkipped)
-                                } else if item.isAlreadyPurchased {
+                                        .foregroundStyle(item.isEnabled ? Color.appTextSecondary : Theme.statusSkipped)
+                                }
+
+                                if item.isPurchasedInText {
                                     Text("Ya comprado")
                                         .font(.caption)
                                         .foregroundStyle(Color.appTextSecondary)
@@ -210,7 +249,7 @@ struct TextImporterSheet: View {
         )
 
         var result: [ParsedRow] = []
-        var knownKeys = Set(allItems.map { DuplicatePolicy.key(named: $0.name, store: $0.store) })
+        var seenInText = Set<String>()
 
         for row in rows {
             guard !row.name.isEmpty else { continue }
@@ -223,21 +262,43 @@ struct TextImporterSheet: View {
                 ?? categories.first { $0.name == "Varios" }
                 ?? Category.fallback
             let parsedStore = row.storeRawValue.flatMap(Store.init(rawValue:))
+            let isStoreExplicit = parsedStore != nil || viewModel.selectedStore != nil
             let store = parsedStore ?? viewModel.selectedStore ?? SuggestedProducts.suggestedStore(for: row.name)
 
-            let key = DuplicatePolicy.key(named: row.name, store: store)
-            let isDuplicate = knownKeys.contains(key)
+            let repeatKey = DuplicatePolicy.key(named: row.name, store: store)
+            let isRepeatedInText = !seenInText.insert(repeatKey).inserted
+
+            let match: ParsedRow.ExistingMatch
+            if isRepeatedInText {
+                match = .repeatedInText
+            } else if let existing = ReAddPolicy.existing(
+                named: row.name,
+                store: store,
+                isStoreExplicit: isStoreExplicit,
+                in: allItems
+            ) {
+                switch ReAddPolicy.outcome(for: existing, typedQuantity: row.quantity) {
+                case .reactivated:
+                    match = .reactivates(existing)
+                case .quantityChanged:
+                    match = .quantityChanged(existing, previousQuantity: existing.quantity)
+                case .unchanged:
+                    match = .alreadyPending
+                }
+            } else {
+                match = .new
+            }
+
             result.append(ParsedRow(
                 name: row.name,
                 quantity: row.quantity,
                 note: row.note,
                 category: category,
                 store: store,
-                isSelected: !isDuplicate && !row.isPurchased,
-                isDuplicate: isDuplicate,
-                isAlreadyPurchased: row.isPurchased
+                isSelected: match.isEnabled && !row.isPurchased,
+                isPurchasedInText: row.isPurchased,
+                match: match
             ))
-            knownKeys.insert(key)
         }
 
         parsedItems = result
@@ -248,33 +309,51 @@ struct TextImporterSheet: View {
     }
 
     private func importSelectedItems() {
-        let selected = parsedItems.filter { $0.isSelected && !$0.isDuplicate }
+        let selected = parsedItems.filter { $0.isSelected && $0.isEnabled }
         var itemsWithNewEntries = allItems
-        var insertedItems: [ShoppingItem] = []
+        var existingChanges: [ReAddPolicy.Change] = []
         for item in selected {
-            let newItem = ShoppingItem(
-                name: item.name,
-                listID: activeList?.id,
-                quantity: item.quantity,
-                category: item.category,
-                note: item.note,
-                sortOrder: viewModel.nextSortOrder(for: item.category, in: itemsWithNewEntries),
-                store: item.store
-            )
-            modelContext.insert(newItem)
-            itemsWithNewEntries.append(newItem)
-            insertedItems.append(newItem)
-            // A diferencia del añadido rápido y del sheet completo, este
-            // camino no alimentaba el catálogo (CASI-024): lo importado por
-            // texto nunca aparecía como sugerencia después.
-            CatalogService.recordAddition(name: item.name, category: item.category, store: item.store, context: modelContext)
+            switch item.match {
+            case .new:
+                let newItem = ShoppingItem(
+                    name: item.name,
+                    listID: activeList?.id,
+                    quantity: item.quantity,
+                    category: item.category,
+                    note: item.note,
+                    sortOrder: viewModel.nextSortOrder(for: item.category, in: itemsWithNewEntries),
+                    store: item.store
+                )
+                modelContext.insert(newItem)
+                itemsWithNewEntries.append(newItem)
+                // A diferencia del añadido rápido y del sheet completo, este
+                // camino no alimentaba el catálogo (CASI-024): lo importado por
+                // texto nunca aparecía como sugerencia después.
+                CatalogService.recordAddition(name: item.name, category: item.category, store: item.store, context: modelContext)
+            case .reactivates(let existing), .quantityChanged(let existing, _):
+                let change = ReAddPolicy.apply(to: existing, typedQuantity: item.quantity)
+                existingChanges.append(change)
+            case .alreadyPending, .repeatedInText:
+                continue
+            }
+        }
+        if let activeList {
+            ShoppingListLifecycleService.updateActiveListCounters(activeList, items: itemsWithNewEntries)
         }
         do {
-            try ShoppingPersistenceCoordinator(context: modelContext).importItems(insertedItems)
+            // No `importItems`: con solo reactivaciones o cambios de cantidad
+            // el array de altas está vacío y no guardaba nada.
+            try ShoppingPersistenceCoordinator(context: modelContext).commit()
             HapticFeedback.success()
             dismiss()
             onFinished()
         } catch {
+            for change in existingChanges {
+                change.revert()
+            }
+            if let activeList {
+                ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+            }
             errorMessage = error.localizedDescription
         }
     }

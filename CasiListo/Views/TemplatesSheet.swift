@@ -243,30 +243,53 @@ struct TemplatesSheet: View {
     }
 
     private func summarizedTemplateLabel(for template: PresetTemplate) -> String {
-        "\(SpanishPluralization.count(template.items.count, singular: "producto", plural: "productos")) — los que ya tengas en la lista se omiten."
+        "\(SpanishPluralization.count(template.items.count, singular: "producto", plural: "productos")) — los que ya tengas pendientes se omiten."
     }
 
     private func applyTemplate(_ template: PresetTemplate) {
         var itemsWithNewEntries = allItems
-        var insertedItems: [ShoppingItem] = []
         var addedCount = 0
+        var reactivatedCount = 0
+        var existingChanges: [ReAddPolicy.Change] = []
 
-        // Índices incrementales para que aplicar plantillas grandes sea O(n).
-        var existingKeys = Set(allItems.map { "\(ProductNameNormalizer.normalize($0.name))|\($0.store.rawValue)" })
+        // Índice por nombre normalizado armado una sola vez: recorrer la lista
+        // completa por cada producto hacía la plantilla de 355 productos O(n·m).
+        var existingByName: [String: [ShoppingItem]] = [:]
+        for existingItem in allItems {
+            existingByName[ProductNameNormalizer.normalize(existingItem.name), default: []].append(existingItem)
+        }
         // Se calcula en línea y no en una func anidada: el compilador de
         // Xcode 26.2 (Swift 6.2) no infiere MainActor para la func local y el
         // archive de release murió con «sending 'category' risks causing
         // data races» al pasar el @Model al ViewModel.
         var nextOrders: [String: Int] = [:]
+        let explicitStore = viewModel.selectedStore
 
         for item in template.items {
+            let normalizedName = ProductNameNormalizer.normalize(item.name)
+            let store = explicitStore ?? SuggestedProducts.suggestedStore(for: item.name)
+
+            if let existing = ReAddPolicy.existing(
+                named: item.name,
+                store: store,
+                isStoreExplicit: explicitStore != nil,
+                in: existingByName[normalizedName] ?? []
+            ) {
+                // Pendiente: la persona no escribió esta cantidad, así que se
+                // omite sin tocar la suya.
+                guard existing.status != .pending else { continue }
+                let typedQuantity = existing.quantity
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty ? item.quantity : ""
+                let change = ReAddPolicy.apply(to: existing, typedQuantity: typedQuantity)
+                existingChanges.append(change)
+                reactivatedCount += 1
+                continue
+            }
+
             let category = SuggestedProducts.suggestedCategory(for: item.name, in: categories)
                 ?? categories.first { $0.name == "Varios" }
                 ?? Category.fallback
-            let store = viewModel.selectedStore ?? SuggestedProducts.suggestedStore(for: item.name)
-            let key = "\(ProductNameNormalizer.normalize(item.name))|\(store.rawValue)"
-            guard existingKeys.insert(key).inserted else { continue }
-
             let sortOrder = nextOrders[category.name] ?? viewModel.nextSortOrder(for: category, in: allItems)
             nextOrders[category.name] = sortOrder + 1
 
@@ -280,19 +303,30 @@ struct TemplatesSheet: View {
             )
             modelContext.insert(newItem)
             itemsWithNewEntries.append(newItem)
-            insertedItems.append(newItem)
+            existingByName[normalizedName, default: []].append(newItem)
             addedCount += 1
         }
-        guard addedCount > 0 else {
-            errorMessage = "Todos los productos de esta plantilla ya existen en el supermercado seleccionado."
+        guard addedCount + reactivatedCount > 0 else {
+            errorMessage = "Todos los productos de esta plantilla ya están pendientes en tu lista."
             return
         }
+        if let activeList {
+            ShoppingListLifecycleService.updateActiveListCounters(activeList, items: itemsWithNewEntries)
+        }
         do {
-            try ShoppingPersistenceCoordinator(context: modelContext).importItems(insertedItems)
+            // No `importItems`: si la plantilla solo reactiva productos el
+            // array de altas está vacío y no guardaba nada.
+            try ShoppingPersistenceCoordinator(context: modelContext).commit()
             HapticFeedback.success()
             dismiss()
             onFinished()
         } catch {
+            for change in existingChanges {
+                change.revert()
+            }
+            if let activeList {
+                ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+            }
             errorMessage = error.localizedDescription
         }
     }

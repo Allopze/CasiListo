@@ -16,8 +16,11 @@ enum CatalogError: LocalizedError {
 @MainActor
 enum CatalogService {
 
-    /// Añade un producto del catálogo a la lista activa. Si ya existe un
-    /// equivalente, no hace nada: la fila del catálogo ya comunica el estado.
+    /// Añade un producto del catálogo a la lista activa. Si ya existe pendiente,
+    /// no hace nada: la fila del catálogo ya comunica el estado. Si existe
+    /// comprado, pospuesto o no encontrado, lo reactiva en vez de crear otra
+    /// fila (mismo problema que la barra rápida: la leche comprada quedaba
+    /// fuera de los pendientes).
     @discardableResult
     static func addToActiveList(
         _ catalogItem: ProductCatalogItem,
@@ -31,11 +34,34 @@ enum CatalogService {
         // creaba otra copia fantasma. Un servicio no debe poder hacer eso.
         guard let activeList else { throw CatalogError.noActiveList }
 
-        guard !DuplicatePolicy.isDuplicate(
+        // La tienda del catálogo es adivinada: con «leche» de Líder comprada,
+        // añadir «Leche» del catálogo (Jumbo) debe reactivar la de Líder en
+        // vez de crear una segunda leche.
+        if let existing = ReAddPolicy.existing(
             named: catalogItem.name,
             store: catalogItem.store,
+            isStoreExplicit: false,
             in: activeItems
-        ) else { return nil }
+        ) {
+            let change = ReAddPolicy.apply(to: existing, typedQuantity: "")
+            guard change.outcome == .reactivated else { return nil }
+
+            let previousTimesAdded = catalogItem.timesAdded
+            let previousLastAddedAt = catalogItem.lastAddedAt
+            catalogItem.timesAdded += 1
+            catalogItem.lastAddedAt = .now
+            ShoppingListLifecycleService.updateActiveListCounters(activeList, items: activeItems)
+            do {
+                try ShoppingPersistenceCoordinator(context: context).commit()
+            } catch {
+                change.revert()
+                catalogItem.timesAdded = previousTimesAdded
+                catalogItem.lastAddedAt = previousLastAddedAt
+                ShoppingListLifecycleService.updateActiveListCounters(activeList, items: activeItems)
+                throw error
+            }
+            return existing
+        }
 
         let item = ShoppingItem(
             name: catalogItem.name,
