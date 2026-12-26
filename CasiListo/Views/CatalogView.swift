@@ -45,7 +45,14 @@ struct CatalogView: View {
     private var activeStatusByName: [String: ShoppingItemStatus] {
         var map: [String: ShoppingItemStatus] = [:]
         for item in activeItems {
-            map[ProductNameNormalizer.normalize(item.name)] = item.status
+            let key = ProductNameNormalizer.normalize(item.name)
+            // Con dos filas del mismo nombre, la pendiente manda: si no, una
+            // comprada podía tapar la pendiente y esconder el carrito.
+            if item.status == .pending {
+                map[key] = .pending
+            } else if map[key] != .pending {
+                map[key] = item.status
+            }
         }
         return map
     }
@@ -301,13 +308,8 @@ struct CatalogView: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if status == .purchased {
-                Text("Comprado en esta visita")
-                    .font(Theme.captionDynamic)
-                    .foregroundStyle(Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if status != nil {
-                Text("En tu compra")
+            if let status {
+                Text(statusDescription(status))
                     .font(Theme.captionDynamic)
                     .foregroundStyle(Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -316,15 +318,19 @@ struct CatalogView: View {
         .layoutPriority(1)
     }
 
+    private func statusDescription(_ status: ShoppingItemStatus) -> String {
+        switch status {
+        case .pending: return "En tu compra"
+        case .purchased: return "Comprado en esta visita"
+        case .skipped: return "Pospuesto en tu compra"
+        case .unavailable: return "No encontrado en esta visita"
+        }
+    }
+
     @ViewBuilder
     private func trailingButton(for catalogItem: ProductCatalogItem, status: ShoppingItemStatus?) -> some View {
         switch status {
-        case .purchased:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 24))
-                .foregroundStyle(Color.appTextPurchased)
-                .accessibilityLabel("\(catalogItem.name) ya comprado")
-        case .some:
+        case .some(.pending):
             Button {
                 HapticFeedback.selection()
                 removeFromList(catalogItem)
@@ -340,6 +346,19 @@ struct CatalogView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Quitar \(catalogItem.name) de la compra")
+        case .some:
+            Button {
+                HapticFeedback.impact()
+                addToList(catalogItem)
+            } label: {
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 24))
+                    .foregroundStyle(Color.appTextSecondary)
+                    .frame(width: Theme.minimumTouchTarget, height: Theme.minimumTouchTarget)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Volver a añadir \(catalogItem.name) a la compra")
+            .accessibilityIdentifier("catalog-add-\(catalogItem.id.uuidString)")
         case nil:
             Button {
                 HapticFeedback.impact()

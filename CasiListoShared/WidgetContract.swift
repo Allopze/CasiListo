@@ -18,8 +18,8 @@ nonisolated enum WidgetContract {
     /// Clave de la cola de productos marcados como comprados desde el
     /// widget, pendientes de que la app los persista.
     static let pendingPurchasesKey = "pendingWidgetPurchases"
-    /// Tombstones de IDs confirmados. Se mantiene separado de la cola para que
-    /// un `acknowledge` no reemplace una escritura concurrente del widget.
+    /// Tombstones de acciones confirmadas. Se mantiene separado de la cola para
+    /// que un `acknowledge` no reemplace una escritura concurrente del widget.
     static let acknowledgedPurchasesKey = "acknowledgedWidgetPurchases"
 
     static var groupDefaults: UserDefaults? {
@@ -128,26 +128,45 @@ nonisolated struct WidgetSnapshot: Codable, Hashable, Sendable {
     }
 }
 
-/// Cola de identificadores marcados como comprados desde el widget.
+/// Cola de acciones marcadas como compradas desde el widget.
 ///
 /// El widget no abre la base de datos (presupuesto de memoria de WidgetKit y
-/// una sola fuente de verdad), así que no puede persistir el cambio: deja el
-/// ID aquí, actualiza el snapshot de forma optimista, y la app lo aplica en
+/// una sola fuente de verdad), así que no puede persistir el cambio: deja la
+/// acción aquí, actualiza el snapshot de forma optimista, y la app la aplica en
 /// SwiftData la próxima vez que pasa a primer plano. Si para entonces el
-/// producto ya no existe o ya estaba comprado, el ID se descarta explícitamente.
+/// producto ya no existe o ya estaba comprado, la acción se descarta
+/// explícitamente.
+///
+/// Cada acción se guarda como `<uuid del producto>#<uuid de la acción>`: con
+/// solo el UUID del producto, la lápida de una compra confirmada impedía para
+/// siempre volver a marcar ese producto desde el widget. Se sigue leyendo el
+/// formato viejo (UUID pelado) para no perder acciones encoladas al actualizar.
 nonisolated enum WidgetActionQueue {
+    /// UUID del producto de una entrada válida, en formato nuevo o viejo.
+    /// `nil` si la entrada está malformada.
+    private static func productID(from raw: String) -> UUID? {
+        let parts = raw.split(separator: "#", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            guard let productID = UUID(uuidString: String(parts[0])),
+                  UUID(uuidString: String(parts[1])) != nil
+            else { return nil }
+            return productID
+        }
+        guard parts.count == 1 else { return nil }
+        return UUID(uuidString: raw)
+    }
+
     static func enqueue(itemID: UUID, in defaults: UserDefaults? = WidgetContract.groupDefaults) {
         guard let defaults else { return }
         var pending = defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? []
         let acknowledged = Set(defaults.stringArray(forKey: WidgetContract.acknowledgedPurchasesKey) ?? [])
-        let value = itemID.uuidString
         // No reescribir la clave de tombstones aquí: hacerlo permitiría que un
         // `enqueue` concurrente restaurara una lectura antigua y deshiciera un
-        // `acknowledge`. Un ID confirmado no vuelve a ser una acción válida:
-        // el widget deja de publicarlo cuando la app confirma el cambio.
+        // `acknowledge`. Las lápidas son de acciones concretas: una lápida
+        // vieja del producto no anula una acción nueva del mismo producto.
         pending.removeAll { acknowledged.contains($0) }
-        guard !pending.contains(value) else { return }
-        pending.append(value)
+        guard !pending.contains(where: { productID(from: $0) == itemID }) else { return }
+        pending.append("\(itemID.uuidString)#\(UUID().uuidString)")
         defaults.set(pending, forKey: WidgetContract.pendingPurchasesKey)
     }
 
@@ -156,27 +175,40 @@ nonisolated enum WidgetActionQueue {
     static func peek(from defaults: UserDefaults? = WidgetContract.groupDefaults) -> [UUID] {
         guard let defaults else { return [] }
         let acknowledged = Set(defaults.stringArray(forKey: WidgetContract.acknowledgedPurchasesKey) ?? [])
-        var seen = Set<String>()
-        return (defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? [])
-            .filter { !acknowledged.contains($0) }
-            .filter { seen.insert($0).inserted }
-            .compactMap(UUID.init(uuidString:))
+        var seen = Set<UUID>()
+        var result: [UUID] = []
+        for raw in defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? [] {
+            guard !acknowledged.contains(raw),
+                  let id = productID(from: raw),
+                  seen.insert(id).inserted
+            else { continue }
+            result.append(id)
+        }
+        return result
     }
 
     static func acknowledge(ids: [UUID], in defaults: UserDefaults? = WidgetContract.groupDefaults) {
         guard let defaults else { return }
-        // No reemplazar la matriz pendiente: el widget puede añadir otro ID
-        // entre la lectura y el commit. Los tombstones se aplican al leer y
-        // hacen que esta confirmación sea idempotente sin perder esa escritura.
+        // No reemplazar la matriz pendiente: el widget puede añadir otra acción
+        // entre la lectura y el commit. Las lápidas son de la acción concreta y
+        // se aplican al leer, así que esta confirmación es idempotente sin
+        // perder esa escritura.
+        let acknowledgedProductIDs = Set(ids)
+        let pending = defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? []
+        let actionKeys = pending.filter { raw in
+            guard let productID = productID(from: raw) else { return false }
+            return acknowledgedProductIDs.contains(productID)
+        }
+        guard !actionKeys.isEmpty else { return }
         var acknowledged = Set(defaults.stringArray(forKey: WidgetContract.acknowledgedPurchasesKey) ?? [])
-        acknowledged.formUnion(ids.map(\.uuidString))
+        acknowledged.formUnion(actionKeys)
         defaults.set(Array(acknowledged), forKey: WidgetContract.acknowledgedPurchasesKey)
     }
 
     static func discardMalformed(from defaults: UserDefaults? = WidgetContract.groupDefaults) {
         guard let defaults else { return }
         let valid = (defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? [])
-            .filter { UUID(uuidString: $0) != nil }
+            .filter { productID(from: $0) != nil }
         if valid.isEmpty {
             defaults.removeObject(forKey: WidgetContract.pendingPurchasesKey)
         } else {
