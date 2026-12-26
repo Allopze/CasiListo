@@ -32,6 +32,13 @@ struct ShoppingListDetailView: View {
             .sorted { ($0.completedAt ?? $0.createdAt) > ($1.completedAt ?? $1.createdAt) }
     }
 
+    /// Comprados que el filtro de tienda está ocultando: con «Jumbo» activo,
+    /// lo comprado en Líder se queda en la lista y la hoja lo avisa.
+    private var otherStoresPurchasedCount: Int {
+        guard let selectedStore = viewModel.selectedStore else { return 0 }
+        return activeItems.filter { $0.status == .purchased && $0.store != selectedStore }.count
+    }
+
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
@@ -113,6 +120,8 @@ struct ShoppingListDetailView: View {
                 ArchivePurchasedSheet(
                     listTitle: list.title,
                     purchasedCount: viewModel.itemCounts(from: activeItems).purchased,
+                    store: viewModel.selectedStore,
+                    otherStoresPurchasedCount: otherStoresPurchasedCount,
                     onArchiveWithReceipt: {
                         opensReceiptAfterArchiveSheet = true
                         showsClearPurchasedDialog = false
@@ -120,9 +129,12 @@ struct ShoppingListDetailView: View {
                     onArchive: {
                         showsClearPurchasedDialog = false
                         do {
+                            // Con filtro de tienda solo se archiva ese supermercado:
+                            // lo comprado en el otro sigue en la lista.
                             try ShoppingPersistenceCoordinator(context: modelContext).archivePurchased(
                                 from: activeItems,
-                                activeList: list
+                                activeList: list,
+                                store: viewModel.selectedStore
                             )
                             HapticFeedback.success()
                         } catch {
@@ -316,6 +328,7 @@ struct ShoppingListDetailView: View {
                 completedLists: completedLists,
                 categories: categories,
                 closesPurchase: closesPurchase,
+                closingStore: closesPurchase ? viewModel.selectedStore : nil,
                 onShowHistory: {
                     viewModel.presentedSheet = nil
                     onShowHistory()
