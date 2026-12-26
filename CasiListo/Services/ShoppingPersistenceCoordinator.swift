@@ -141,7 +141,8 @@ final class ShoppingPersistenceCoordinator {
         activeList: ShoppingList?,
         allItems: [ShoppingItem],
         categories: [Category],
-        archivingPurchased: Bool = false
+        archivingPurchased: Bool = false,
+        onlyReceiptStore: Bool = false
     ) throws -> ReceiptRegistrationSummary {
         try ReceiptPurchaseService.register(
             entries: entries,
@@ -151,7 +152,8 @@ final class ShoppingPersistenceCoordinator {
             allItems: allItems,
             categories: categories,
             context: context,
-            archivingPurchased: archivingPurchased
+            archivingPurchased: archivingPurchased,
+            onlyReceiptStore: onlyReceiptStore
         )
     }
 
@@ -164,7 +166,8 @@ final class ShoppingPersistenceCoordinator {
         activeList: ShoppingList?,
         allItems: [ShoppingItem],
         categories: [Category],
-        archivingPurchased: Bool = false
+        archivingPurchased: Bool = false,
+        onlyReceiptStore: Bool = false
     ) throws -> ReceiptRegistrationSummary {
         try ReceiptPurchaseService.register(
             entries: entries,
@@ -174,7 +177,8 @@ final class ShoppingPersistenceCoordinator {
             allItems: allItems,
             categories: categories,
             context: context,
-            archivingPurchased: archivingPurchased
+            archivingPurchased: archivingPurchased,
+            onlyReceiptStore: onlyReceiptStore
         )
     }
 

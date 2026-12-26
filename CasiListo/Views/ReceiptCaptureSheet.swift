@@ -14,6 +14,9 @@ struct ReceiptCaptureSheet: View {
     let completedLists: [ShoppingList]
     let categories: [Category]
     var closesPurchase: Bool = false
+    /// Filtro de supermercado vigente al cerrar la compra: la boleta solo
+    /// archiva lo comprado en la tienda que ella misma elija.
+    let closingStore: Store?
     var onShowHistory: (() -> Void)?
 
     @Environment(\.modelContext) private var modelContext
@@ -43,6 +46,7 @@ struct ReceiptCaptureSheet: View {
         completedLists: [ShoppingList],
         categories: [Category],
         closesPurchase: Bool = false,
+        closingStore: Store? = nil,
         onShowHistory: (() -> Void)? = nil
     ) {
         self.activeList = activeList
@@ -51,18 +55,26 @@ struct ReceiptCaptureSheet: View {
         self.completedLists = completedLists
         self.categories = categories
         self.closesPurchase = closesPurchase
+        self.closingStore = closingStore
         self.onShowHistory = onShowHistory
 
-        // En modo cierre, la tienda por defecto es la mayoritaria entre los comprados.
-        let purchased = activeItems.filter { $0.status == .purchased }
-        let reference = closesPurchase && !purchased.isEmpty ? purchased : activeItems
-        let majorityStore = Dictionary(grouping: reference, by: \.store)
-            .max { $0.value.count < $1.value.count }?.key
-        _selectedStore = State(initialValue: majorityStore ?? .jumbo)
+        if let closingStore {
+            // La lista venía filtrada por este supermercado: es la tienda inicial.
+            _selectedStore = State(initialValue: closingStore)
+        } else {
+            // En modo cierre, la tienda por defecto es la mayoritaria entre los comprados.
+            let purchased = activeItems.filter { $0.status == .purchased }
+            let reference = closesPurchase && !purchased.isEmpty ? purchased : activeItems
+            let majorityStore = Dictionary(grouping: reference, by: \.store)
+                .max { $0.value.count < $1.value.count }?.key
+            _selectedStore = State(initialValue: majorityStore ?? .jumbo)
+        }
     }
 
     private var purchasedActiveItems: [ShoppingItem] {
-        activeItems.filter { $0.status == .purchased }
+        activeItems.filter { item in
+            item.status == .purchased && (closingStore == nil || item.store == selectedStore)
+        }
     }
 
     /// Índice de precios anteriores. Antes era una `var` computada: cualquier
@@ -396,6 +408,7 @@ struct ReceiptCaptureSheet: View {
                 set: { newValue in
                     hasStoreOverride = true
                     selectedStore = newValue
+                    releaseMismatchedAssociations(for: newValue)
                 }
             )) {
                 ForEach(Store.allCases) { store in
@@ -670,7 +683,19 @@ struct ReceiptCaptureSheet: View {
                     if !hasStoreOverride { selectedStore = store }
                 }
 
-                let assignments = ProductNameMatcher.assign(lines: recognition.products, to: items)
+                // Los candidatos se deciden después de fijar la tienda de la
+                // boleta: con filtro activo, una «leche» comprada en Líder no
+                // puede asociarse a la boleta de Jumbo. Los pendientes de
+                // cualquier tienda siguen siendo candidatos.
+                let candidates: [ShoppingItem]
+                if closingStore != nil {
+                    candidates = items.filter { item in
+                        item.status != .purchased || item.store == selectedStore
+                    }
+                } else {
+                    candidates = items
+                }
+                let assignments = ProductNameMatcher.assign(lines: recognition.products, to: candidates)
                 entries = recognition.products.map { line in
                     var entry = ReceiptPurchaseEntry(recognized: line, associatedItemID: assignments[line.id])
                     entry.name = ReceiptNameCorrector.correct(line.name, vocabulary: userVocabulary)
@@ -696,6 +721,22 @@ struct ReceiptCaptureSheet: View {
             return "Detectamos \(store.displayName) en la boleta."
         }
         return "Detectamos \(store.displayName); puedes mantener tu selección si necesitas corregirlo."
+    }
+
+    /// Al cambiar la tienda a mano después de leer la boleta, las asociaciones a
+    /// comprados de otro supermercado dejan de ser válidas: esa compra no se
+    /// archiva con esta boleta. Solo aplica cuando la lista venía filtrada.
+    private func releaseMismatchedAssociations(for store: Store) {
+        guard closingStore != nil else { return }
+        let itemsByID = Dictionary(activeItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for index in entries.indices {
+            guard let itemID = entries[index].associatedItemID,
+                  let item = itemsByID[itemID],
+                  item.status == .purchased,
+                  item.store != store
+            else { continue }
+            entries[index].associatedItemID = nil
+        }
     }
 
     private func comparison(for entry: ReceiptPurchaseEntry, using index: ReceiptPriceIndex) -> ReceiptPriceComparison? {
@@ -725,7 +766,8 @@ struct ReceiptCaptureSheet: View {
                     activeList: activeList,
                     allItems: allItems,
                     categories: categories,
-                    archivingPurchased: closesPurchase
+                    archivingPurchased: closesPurchase,
+                    onlyReceiptStore: closingStore != nil
                 )
                 HapticFeedback.success()
                 isSaving = false

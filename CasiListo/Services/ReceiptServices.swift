@@ -754,6 +754,10 @@ enum ReceiptPurchaseService {
     /// marcados como comprados que no aparecen en la boleta se archivan también —
     /// los de la misma tienda dentro de esta lista, y los de otras tiendas en su
     /// propia lista por tienda (misma semántica que "Archivar comprados").
+    ///
+    /// Con `onlyReceiptStore`, en cambio, la boleta solo cierra la compra de su
+    /// propia tienda: los comprados de otras tiendas siguen en la lista activa,
+    /// porque la persona venía filtrando por un supermercado y no los vio.
     @discardableResult
     static func register(
         entries: [ReceiptPurchaseEntry],
@@ -763,7 +767,8 @@ enum ReceiptPurchaseService {
         allItems: [ShoppingItem],
         categories: [Category],
         context: ModelContext,
-        archivingPurchased: Bool = false
+        archivingPurchased: Bool = false,
+        onlyReceiptStore: Bool = false
     ) throws -> ReceiptRegistrationSummary {
         try register(
             entries: entries,
@@ -773,7 +778,8 @@ enum ReceiptPurchaseService {
             allItems: allItems,
             categories: categories,
             context: context,
-            archivingPurchased: archivingPurchased
+            archivingPurchased: archivingPurchased,
+            onlyReceiptStore: onlyReceiptStore
         )
     }
 
@@ -786,7 +792,8 @@ enum ReceiptPurchaseService {
         allItems: [ShoppingItem],
         categories: [Category],
         context: ModelContext,
-        archivingPurchased: Bool = false
+        archivingPurchased: Bool = false,
+        onlyReceiptStore: Bool = false
     ) throws -> ReceiptRegistrationSummary {
         let validEntries = entries.filter {
             !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.price > 0
@@ -881,25 +888,29 @@ enum ReceiptPurchaseService {
                 mergedPurchased.append(item)
             }
 
-            let otherStoreItems = remainingPurchased.filter { $0.store != store }
-            let groupedByStore = Dictionary(grouping: otherStoreItems, by: \.store)
-            for (otherStore, storeItems) in groupedByStore.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                let storeList = ShoppingList(
-                    title: "Compra \(otherStore.displayName) - \(AppDateFormatting.short(now))",
-                    completedAt: now,
-                    status: .completed,
-                    storeScope: otherStore,
-                    purchasedCount: storeItems.count,
-                    pendingCount: 0,
-                    skippedCount: 0,
-                    unavailableCount: 0,
-                    totalSpent: storeItems.map(\.lineTotal).reduce(0, +)
-                )
-                context.insert(storeList)
-                for item in storeItems {
-                    item.listID = storeList.id
+            // Con el filtro de supermercado puesto, lo comprado en otra tienda se
+            // queda en la lista activa: la persona no lo vio en la hoja de cierre.
+            if !onlyReceiptStore {
+                let otherStoreItems = remainingPurchased.filter { $0.store != store }
+                let groupedByStore = Dictionary(grouping: otherStoreItems, by: \.store)
+                for (otherStore, storeItems) in groupedByStore.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                    let storeList = ShoppingList(
+                        title: "Compra \(otherStore.displayName) - \(AppDateFormatting.short(now))",
+                        completedAt: now,
+                        status: .completed,
+                        storeScope: otherStore,
+                        purchasedCount: storeItems.count,
+                        pendingCount: 0,
+                        skippedCount: 0,
+                        unavailableCount: 0,
+                        totalSpent: storeItems.map(\.lineTotal).reduce(0, +)
+                    )
+                    context.insert(storeList)
+                    for item in storeItems {
+                        item.listID = storeList.id
+                    }
+                    otherStoreArchivedCount += storeItems.count
                 }
-                otherStoreArchivedCount += storeItems.count
             }
         }
 

@@ -13,6 +13,10 @@ import SwiftUI
 struct ArchivePurchasedSheet: View {
     let listTitle: String
     let purchasedCount: Int
+    /// Filtro de supermercado activo en la lista; con él solo se archiva esa tienda.
+    let store: Store?
+    /// Comprados de otras tiendas que el filtro está ocultando y no se archivarán.
+    let otherStoresPurchasedCount: Int
     let onArchiveWithReceipt: () -> Void
     let onArchive: () -> Void
     let onCancel: () -> Void
@@ -36,14 +40,18 @@ struct ArchivePurchasedSheet: View {
                             .font(Theme.sectionHeaderDynamic)
                             .foregroundStyle(Color.appTextPrimary)
                             .accessibilityAddTraits(.isHeader)
-                        Text(
-                            SpanishPluralization.count(purchasedCount, singular: "producto comprado", plural: "productos comprados")
-                                + (purchasedCount == 1 ? " pasa" : " pasan")
-                                + " al historial de «\(listTitle)»."
-                        )
-                        .font(Theme.bodyDynamic)
-                        .foregroundStyle(Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text(archiveSummaryText)
+                            .font(Theme.bodyDynamic)
+                            .foregroundStyle(Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if otherStoresPurchasedCount > 0 {
+                            // Con filtro activo, la compra del otro supermercado no
+                            // se archiva: la persona no la vio anunciada y se pierde.
+                            Text("Lo comprado en otros supermercados (\(otherStoresPurchasedCount)) sigue en la lista.")
+                                .font(Theme.bodyDynamic)
+                                .foregroundStyle(Color.appTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
 
@@ -85,5 +93,14 @@ struct ArchivePurchasedSheet: View {
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.appBackground)
+    }
+
+    private var archiveSummaryText: String {
+        let count = SpanishPluralization.count(purchasedCount, singular: "producto comprado", plural: "productos comprados")
+        let verb = purchasedCount == 1 ? "pasa" : "pasan"
+        if let store {
+            return "\(count) en \(store.displayName) \(verb) al historial de «\(listTitle)»."
+        }
+        return "\(count) \(verb) al historial de «\(listTitle)»."
     }
 }

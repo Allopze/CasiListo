@@ -70,7 +70,8 @@ struct ShoppingListView: View {
                         purchasedCount: viewModel.derivedSummary.purchasedCount,
                         showPurchased: $viewModel.showPurchased,
                         onArchivePurchased: onArchivePurchased,
-                        isSearching: isSearchActive
+                        isSearching: isSearchActive,
+                        filteredStore: viewModel.selectedStore
                     )
 
                     StoreFilterBar(selectedStore: $viewModel.selectedStore)
