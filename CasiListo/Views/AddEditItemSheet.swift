@@ -56,7 +56,11 @@ struct AddEditItemSheet: View {
     }
 
     private var isValid: Bool {
-        !trimmedName.isEmpty && duplicateItem == nil
+        guard !trimmedName.isEmpty else { return false }
+        if isEditing {
+            return duplicateItem == nil
+        }
+        return true
     }
 
     @Query(sort: \ProductCatalogItem.name, order: .forward) private var catalogItems: [ProductCatalogItem]
@@ -78,6 +82,19 @@ struct AddEditItemSheet: View {
 
     private var duplicateItem: ShoppingItem? {
         checkDuplicate(name, selectedStore, excludedDuplicateID)
+    }
+
+    /// En modo alta la tienda es explícita porque la persona la ve y la elige
+    /// en el selector; un producto con el mismo nombre y tienda no bloquea el
+    /// «Añadir», se reactiva o actualiza al guardar.
+    private var addExistingItem: ShoppingItem? {
+        guard !isEditing else { return nil }
+        return ReAddPolicy.existing(
+            named: trimmedName,
+            store: selectedStore,
+            isStoreExplicit: true,
+            in: allItems
+        )
     }
 
     var body: some View {
@@ -197,8 +214,14 @@ struct AddEditItemSheet: View {
         } header: {
             Label("Producto", systemImage: "cart.badge.plus")
         } footer: {
-            if let duplicateItem {
+            if isEditing, let duplicateItem {
                 Text("\"\(duplicateItem.name)\" ya existe en \(selectedStore.displayName). Edita el producto existente o cambia el nombre.")
+            } else if let addExistingItem {
+                if addExistingItem.status == .pending {
+                    Text("“\(addExistingItem.name)” ya está en tu lista. Al añadirlo se actualiza con lo que escribas aquí.")
+                } else {
+                    Text("“\(addExistingItem.name)” ya está en tu lista como \(addExistingItem.status.rawValue.lowercased()). Al añadirlo vuelve a pendiente.")
+                }
             } else {
                 Text("Las sugerencias ajustan la categoría automáticamente cuando hay una coincidencia exacta.")
             }
@@ -263,7 +286,9 @@ struct AddEditItemSheet: View {
 
     private func saveItem() throws {
         guard !trimmedName.isEmpty else { return }
-        guard duplicateItem == nil else { return }
+        if isEditing {
+            guard duplicateItem == nil else { return }
+        }
 
         let promotedFilename = try voiceNoteService.promoteTemporaryVoiceNoteIfNeeded(voiceNoteFilename)
         let promotedDraft = promotedFilename != voiceNoteFilename
@@ -271,29 +296,38 @@ struct AddEditItemSheet: View {
         do {
             switch mode {
             case .add:
-                let newItem = ShoppingItem(
-                    name: trimmedName,
-                    listID: activeList?.id,
-                    quantity: quantity.trimmingCharacters(in: .whitespaces),
-                    category: selectedCategory,
-                    note: note.trimmingCharacters(in: .whitespaces),
-                    sortOrder: nextSortOrder(selectedCategory),
-                    price: PriceField.value(from: priceText),
+                if let existing = ReAddPolicy.existing(
+                    named: trimmedName,
                     store: selectedStore,
-                    voiceNoteFilename: promotedFilename
-                )
-                modelContext.insert(newItem)
-                if let activeList {
-                    ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems + [newItem])
+                    isStoreExplicit: true,
+                    in: allItems
+                ) {
+                    try saveOverExistingItem(existing, promotedFilename: promotedFilename)
+                } else {
+                    let newItem = ShoppingItem(
+                        name: trimmedName,
+                        listID: activeList?.id,
+                        quantity: quantity.trimmingCharacters(in: .whitespaces),
+                        category: selectedCategory,
+                        note: note.trimmingCharacters(in: .whitespaces),
+                        sortOrder: nextSortOrder(selectedCategory),
+                        price: PriceField.value(from: priceText),
+                        store: selectedStore,
+                        voiceNoteFilename: promotedFilename
+                    )
+                    modelContext.insert(newItem)
+                    if let activeList {
+                        ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems + [newItem])
+                    }
+                    CatalogService.recordAddition(
+                        name: trimmedName,
+                        category: selectedCategory,
+                        store: selectedStore,
+                        context: modelContext
+                    )
+                    try ShoppingPersistenceCoordinator(context: modelContext).saveItem(newItem)
+                    onItemAdded?(newItem)
                 }
-                CatalogService.recordAddition(
-                    name: trimmedName,
-                    category: selectedCategory,
-                    store: selectedStore,
-                    context: modelContext
-                )
-                try ShoppingPersistenceCoordinator(context: modelContext).saveItem(newItem)
-                onItemAdded?(newItem)
 
             case .edit(let item):
                 let oldFilename = item.voiceNoteFilename
@@ -319,6 +353,60 @@ struct AddEditItemSheet: View {
             }
             throw error
         }
+    }
+
+    /// Guarda el modo alta sobre un producto que ya existía en la lista: aplica
+    /// la regla de volver a anotar y reemplaza solo lo que la persona llenó.
+    /// Si el guardado falla, revierte todos los campos tocados porque
+    /// `rollback()` no restaura las instancias `@Model` ya leídas.
+    private func saveOverExistingItem(_ item: ShoppingItem, promotedFilename: String?) throws {
+        let trimmedQuantity = quantity.trimmingCharacters(in: .whitespaces)
+        let trimmedNote = note.trimmingCharacters(in: .whitespaces)
+        let trimmedPriceText = priceText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let previousNote = item.note
+        let previousPrice = item.price
+        let previousCategoryRelation = item.categoryRelation
+        let previousCategoryRawValue = item.categoryRawValue
+        let previousVoiceNoteFilename = item.voiceNoteFilename
+
+        let change = ReAddPolicy.apply(to: item, typedQuantity: trimmedQuantity)
+        if !trimmedNote.isEmpty {
+            item.note = trimmedNote
+        }
+        if !trimmedPriceText.isEmpty {
+            item.price = PriceField.value(from: trimmedPriceText)
+        }
+        if hasExplicitCategorySelection {
+            item.category = selectedCategory
+        }
+        if let promotedFilename, promotedFilename != previousVoiceNoteFilename {
+            item.voiceNoteFilename = promotedFilename
+        }
+        if let activeList {
+            ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+        }
+
+        do {
+            try ShoppingPersistenceCoordinator(context: modelContext).commit()
+        } catch {
+            change.revert()
+            item.note = previousNote
+            item.price = previousPrice
+            item.categoryRelation = previousCategoryRelation
+            item.categoryRawValue = previousCategoryRawValue
+            item.voiceNoteFilename = previousVoiceNoteFilename
+            if let activeList {
+                ShoppingListLifecycleService.updateActiveListCounters(activeList, items: allItems)
+            }
+            throw error
+        }
+
+        if let previousVoiceNoteFilename,
+           previousVoiceNoteFilename != item.voiceNoteFilename {
+            voiceNoteService.deleteVoiceNote(filename: previousVoiceNoteFilename)
+        }
+        onItemAdded?(item)
     }
 
     private func handleRecordedVoiceNote(_ filename: String) {

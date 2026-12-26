@@ -249,4 +249,71 @@ final class WidgetContractTests: XCTestCase {
         try ShoppingPersistenceCoordinator(context: context).applyPendingWidgetPurchases(from: defaults)
         XCTAssertEqual(item.status, .purchased)
     }
+
+    /// Marcar, confirmar, volver a pendiente y marcar otra vez desde el widget
+    /// debe aplicarse la segunda vez: antes la lápida del producto filtraba la
+    /// acción nueva para siempre.
+    func testMarkingAgainAfterReactivationIsApplied() throws {
+        let defaults = try makeScratchDefaults()
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let item = ShoppingItem(name: "Leche", status: .pending)
+        context.insert(item)
+        try context.save()
+
+        WidgetActionQueue.enqueue(itemID: item.id, in: defaults)
+        try ShoppingPersistenceCoordinator(context: context).applyPendingWidgetPurchases(from: defaults)
+        XCTAssertEqual(item.status, .purchased)
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [])
+
+        // La persona vuelve a anotar «leche»: el producto vuelve a pendiente.
+        item.status = .pending
+        try context.save()
+
+        WidgetActionQueue.enqueue(itemID: item.id, in: defaults)
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [item.id])
+        try ShoppingPersistenceCoordinator(context: context).applyPendingWidgetPurchases(from: defaults)
+        XCTAssertEqual(item.status, .purchased)
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [])
+    }
+
+    func testLegacyEntryIsReadAndFilteredByItsLegacyTombstone() throws {
+        let defaults = try makeScratchDefaults()
+        let productID = UUID()
+        defaults.set([productID.uuidString], forKey: WidgetContract.pendingPurchasesKey)
+
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [productID])
+
+        defaults.set([productID.uuidString], forKey: WidgetContract.acknowledgedPurchasesKey)
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [])
+    }
+
+    func testLegacyTombstoneDoesNotCancelANewActionForTheSameProduct() throws {
+        let defaults = try makeScratchDefaults()
+        let productID = UUID()
+        defaults.set([productID.uuidString], forKey: WidgetContract.acknowledgedPurchasesKey)
+
+        WidgetActionQueue.enqueue(itemID: productID, in: defaults)
+
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [productID])
+        WidgetActionQueue.acknowledge(ids: [productID], in: defaults)
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [])
+    }
+
+    func testDiscardMalformedAcceptsBothLegacyAndActionFormats() throws {
+        let defaults = try makeScratchDefaults()
+        let productID = UUID()
+        let legacy = productID.uuidString
+        let action = "\(productID.uuidString)#\(UUID().uuidString)"
+        defaults.set(
+            ["not-a-uuid", "\(productID.uuidString)#no-es-uuid", legacy, action],
+            forKey: WidgetContract.pendingPurchasesKey
+        )
+
+        WidgetActionQueue.discardMalformed(from: defaults)
+
+        let stored = defaults.stringArray(forKey: WidgetContract.pendingPurchasesKey) ?? []
+        XCTAssertEqual(Set(stored), [legacy, action])
+        XCTAssertEqual(WidgetActionQueue.peek(from: defaults), [productID])
+    }
 }
