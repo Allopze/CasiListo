@@ -65,7 +65,7 @@ final class ReAddUITests: XCTestCase {
         readdButton.tap()
 
         let cancelSearch = app.navigationBars.buttons
-            .matching(NSPredicate(format: "label IN %@", ["Cancelar", "Cancel"]))
+            .matching(NSPredicate(format: "label IN %@", ["Cancelar", "Cancel", "Cerrar", "Close"]))
             .firstMatch
         if cancelSearch.waitForExistence(timeout: 2) {
             cancelSearch.tap()

@@ -212,17 +212,19 @@ struct TextImporterSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(Color.appTextSecondary)
 
-                                if let statusText = item.statusText {
-                                    Text(statusText)
-                                        .font(.caption)
-                                        .foregroundStyle(item.isEnabled ? Color.appTextSecondary : Theme.statusSkipped)
-                                }
-
                                 if item.isPurchasedInText {
                                     Text("Ya comprado")
                                         .font(.caption)
                                         .foregroundStyle(Color.appTextSecondary)
                                 }
+                            }
+
+                            // En su propio renglón: junto a la categoría partía
+                            // «Lácteos y huevos» en dos líneas.
+                            if let statusText = item.statusText {
+                                Text(statusText)
+                                    .font(.caption)
+                                    .foregroundStyle(item.isEnabled ? Color.appTextSecondary : Theme.statusSkipped)
                             }
                         }
 
