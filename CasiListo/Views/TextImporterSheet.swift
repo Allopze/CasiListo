@@ -348,7 +348,9 @@ struct TextImporterSheet: View {
             dismiss()
             onFinished()
         } catch {
-            for change in existingChanges {
+            // En orden inverso: «leche» y «leche [Líder]» pueden apuntar a la
+            // misma fila, y el primer cambio es el que guarda su valor original.
+            for change in existingChanges.reversed() {
                 change.revert()
             }
             if let activeList {
