@@ -21,6 +21,7 @@ struct SummaryBarView: View {
     @Binding var showPurchased: Bool
     var onArchivePurchased: (() -> Void)?
     var isSearching: Bool = false
+    var filteredStore: Store?
 
     @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 56
     @ScaledMetric(relativeTo: .largeTitle) private var threeDigitNumeralSize: CGFloat = 44
@@ -258,7 +259,9 @@ struct SummaryBarView: View {
     }
 
     private var phraseText: some View {
-        Text(progress.phrase)
+        // Tras archivar Jumbo con el filtro puesto decía «Lista vacía», con la
+        // leche de Líder todavía en la lista.
+        Text(progress.stage == .empty ? filteredStore.map { "Nada en \($0.displayName)" } ?? progress.phrase : progress.phrase)
             .font(Theme.bodyBoldDynamic)
             // «Casi listo» es el único momento en que la frase se pinta de
             // acento: es el nombre de la app diciendo la verdad.
