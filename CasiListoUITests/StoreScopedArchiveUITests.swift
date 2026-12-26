@@ -79,11 +79,11 @@ final class StoreScopedArchiveUITests: XCTestCase {
         allFilterAgain.tap()
 
         XCTAssertTrue(
-            app.buttons["Marcar Pan como comprado"].waitForExistence(timeout: 5),
+            app.buttons["Marcar Pan como pendiente"].waitForExistence(timeout: 5),
             "Pan se archivó aunque era de Líder y el filtro era Jumbo"
         )
         XCTAssertFalse(
-            app.buttons["Marcar Leche como comprado"].exists,
+            app.buttons["Marcar Leche como pendiente"].exists,
             "Leche se quedó en la lista activa pese a archivarse"
         )
         let breadRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pan, en Líder")).firstMatch
